@@ -25,6 +25,7 @@ struct ChatDetailView: View {
     @State private var showViewer = false
     @State private var selectedMessage: Message?
     @State private var showMessageActions = false
+    @State private var voiceTouchActive = false
 
     @FocusState private var inputFocused: Bool
 
@@ -136,6 +137,9 @@ struct ChatDetailView: View {
             if store.activeConversationID == conversation.id {
                 store.activeConversationID = nil
             }
+            if audio.isRecording {
+                audio.cancelRecording()
+            }
             audio.stop()
         }
         .sheet(isPresented: $showPhotoPicker) {
@@ -236,11 +240,13 @@ struct ChatDetailView: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { _ in
+                                    voiceTouchActive = true
                                     if !audio.isRecording {
                                         beginRecording()
                                     }
                                 }
                                 .onEnded { _ in
+                                    voiceTouchActive = false
                                     finishRecording(conversation)
                                 }
                         )
@@ -284,7 +290,10 @@ struct ChatDetailView: View {
         Task {
             let granted = await audio.requestPermission()
             if granted {
-                audio.startRecording()
+                // 权限弹窗期间手指可能已经松开，此时不要再开始录音
+                if voiceTouchActive {
+                    audio.startRecording()
+                }
             } else {
                 showVoiceDenied = true
             }
