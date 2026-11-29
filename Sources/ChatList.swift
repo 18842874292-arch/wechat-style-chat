@@ -65,7 +65,7 @@ struct ChatListView: View {
         .scrollContentBackground(.hidden)
         .background(Color.weChatBackground)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索")
-        .navigationTitle("微信")
+        .navigationTitle("星结")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {

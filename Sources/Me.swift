@@ -23,7 +23,7 @@ struct MeView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(store.me.name)
                                 .font(.system(size: 19, weight: .semibold))
-                            Text("微信号：\(store.me.wechatID)")
+                            Text("星结号：\(store.me.wechatID)")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                             Text(store.me.signature)
@@ -169,7 +169,7 @@ struct ProfileEditView: View {
                 .listRowBackground(Color.weChatCard)
 
                 HStack {
-                    Text("微信号")
+                    Text("星结号")
                     Spacer()
                     Text(store.me.wechatID)
                         .foregroundStyle(.secondary)
@@ -550,12 +550,12 @@ struct SettingsView: View {
                 HStack {
                     Text("关于")
                     Spacer()
-                    Text("微信风聊天 1.2（演示）")
+                    Text("星结 1.4")
                         .foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.weChatCard)
             } footer: {
-                Text("这是一个学习用的仿微信界面示例，所有数据仅保存在本机，不联网、不收集任何信息。")
+                Text("自己做给自己用的聊天 App，界面照着微信的习惯来，数据只存在本机；「小鱼」由你自己的 AstrBot 驱动。")
             }
         }
         .listStyle(.insetGrouped)

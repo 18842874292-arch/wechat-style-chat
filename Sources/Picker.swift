@@ -173,7 +173,7 @@ struct PhotoPickerView: View {
                 .foregroundStyle(.tertiary)
             Text("相册权限已关闭")
                 .font(.system(size: 17, weight: .medium))
-            Text("请在系统设置里允许「微信风聊天」访问照片，然后再回来选择。")
+            Text("请在系统设置里允许「星结」访问照片，然后再回来选择。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

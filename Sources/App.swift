@@ -31,7 +31,7 @@ struct RootTabView: View {
             NavigationStack {
                 ChatListView()
             }
-            .tabItem { Label("微信", systemImage: "message.fill") }
+            .tabItem { Label("星结", systemImage: "message.fill") }
             .badge(store.totalUnread)
 
             NavigationStack {

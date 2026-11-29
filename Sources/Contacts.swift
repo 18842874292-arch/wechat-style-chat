@@ -98,7 +98,7 @@ struct ContactsView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(friend.name)
                                         .font(.system(size: 16))
-                                    Text("微信号：\(friend.wechatID)")
+                                    Text("星结号：\(friend.wechatID)")
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                 }
@@ -247,7 +247,7 @@ struct AddFriendView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(.secondary)
-                        TextField("微信号 / 手机号 / 昵称", text: $keyword)
+                        TextField("星结号 / 手机号 / 昵称", text: $keyword)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                     }
@@ -279,7 +279,7 @@ struct AddFriendView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(candidate.name)
                                         .font(.system(size: 15, weight: .medium))
-                                    Text("微信号：\(candidate.wechatID)")
+                                    Text("星结号：\(candidate.wechatID)")
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                     Text("手机号：\(candidate.phone)")
@@ -378,7 +378,7 @@ struct FriendProfileView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(friend.name)
                             .font(.system(size: 18, weight: .semibold))
-                        Text("微信号：\(friend.wechatID)")
+                        Text("星结号：\(friend.wechatID)")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                         Text(friend.region)
@@ -451,7 +451,7 @@ struct MyQRCodeView: View {
                 VStack(spacing: 6) {
                     Text(store.me.name)
                         .font(.system(size: 17, weight: .semibold))
-                    Text("微信号：\(store.me.wechatID)")
+                    Text("星结号：\(store.me.wechatID)")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }

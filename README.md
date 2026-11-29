@@ -1,4 +1,4 @@
-# 用「自己的 Apple ID」把聊天 App 装到 iPhone 上（不用买 Mac）
+# 星结（Xingjie）· 自用聊天 App 的构建与安装说明
 
 ## 先说原理（30 秒看懂）
 

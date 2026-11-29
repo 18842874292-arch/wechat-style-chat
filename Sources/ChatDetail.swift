@@ -171,7 +171,7 @@ struct ChatDetailView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("发送语音需要用到麦克风，请在系统设置里允许「微信风聊天」访问麦克风。")
+            Text("发送语音需要用到麦克风，请在系统设置里允许「星结」访问麦克风。")
         }
         .alert("这是 AI 会话", isPresented: $showAIOnlyHint) {
             Button("好", role: .cancel) {}
@@ -394,7 +394,7 @@ struct ChatInfoView: View {
                                             .font(.system(size: 12))
                                             .foregroundStyle(.secondary)
                                     } else if !conversation.friendWeChatID.isEmpty {
-                                        Text("微信号：\(conversation.friendWeChatID)")
+                                        Text("星结号：\(conversation.friendWeChatID)")
                                             .font(.system(size: 12))
                                             .foregroundStyle(.secondary)
                                     }
