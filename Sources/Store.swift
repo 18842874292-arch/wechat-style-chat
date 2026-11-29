@@ -27,6 +27,7 @@ final class ChatStore: ObservableObject {
             seed()
         }
         ensureAIConversation()
+    }
 
     // MARK: 统计
 
