@@ -94,6 +94,25 @@ struct MeView: View {
                     }
                 }
                 .listRowBackground(Color.weChatCard)
+
+                NavigationLink {
+                    MomentsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(color: .orange, icon: "camera.fill")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("朋友圈")
+                            Text("发现页先隐藏了，这里留着入口")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .listRowBackground(Color.weChatCard)
             } header: {
                 Text("个性化")
             }
