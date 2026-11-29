@@ -65,7 +65,7 @@ struct ChatListView: View {
         .scrollContentBackground(.hidden)
         .background(Color.weChatBackground)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索")
-        .navigationTitle("星结")
+        .navigationTitle("消息")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -75,13 +75,13 @@ struct ChatListView: View {
                         Label("添加朋友", systemImage: "person.badge.plus")
                     }
                     Button {
-                        tipText = "发起群聊功能在演示版中暂未实现"
+                        tipText = "发起群聊测试未开放，等以后再做"
                         showTip = true
                     } label: {
                         Label("发起群聊", systemImage: "person.3")
                     }
                     Button {
-                        tipText = "扫一扫功能在演示版中暂未实现"
+                        tipText = "扫一扫测试未开放，暂时用「添加朋友」搜索星结号"
                         showTip = true
                     } label: {
                         Label("扫一扫", systemImage: "qrcode.viewfinder")
@@ -107,7 +107,10 @@ struct ConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack(alignment: .topTrailing) {
-                AvatarView(name: conversation.title, index: conversation.avatarIndex, size: 48)
+                AvatarView(name: conversation.title,
+                           index: conversation.avatarIndex,
+                           size: 48,
+                           imageName: conversation.avatarImage)
                 if conversation.unread > 0 && !conversation.isMuted {
                     UnreadBadge(count: conversation.unread)
                         .offset(x: 8, y: -8)

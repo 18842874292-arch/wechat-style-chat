@@ -88,38 +88,48 @@ struct MomentsView: View {
         List {
             Section {
                 VStack(spacing: 0) {
-                    cover
-                        .frame(height: 190)
-                        .overlay(alignment: .bottomTrailing) {
-                            HStack(alignment: .bottom, spacing: 12) {
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    Text(store.me.name)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                    Button {
-                                        showCompose = true
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "camera.fill")
-                                            Text("发表")
-                                        }
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Capsule().fill(Color.black.opacity(0.35)))
+                    ZStack(alignment: .bottomTrailing) {
+                        cover
+                            .frame(height: 190)
+                            .allowsHitTesting(false)
+
+                        HStack(alignment: .bottom, spacing: 10) {
+                            VStack(alignment: .trailing, spacing: 6) {
+                                Text(store.me.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .allowsHitTesting(false)
+                                Button {
+                                    showCompose = true
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "camera.fill")
+                                        Text("发表")
                                     }
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(Color.black.opacity(0.35)))
+                                    .contentShape(Capsule())
                                 }
-                                AvatarView(name: store.me.name, index: store.me.avatarIndex, size: 52)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8.3)
-                                            .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
-                                    )
+                                .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, -24)
+                            AvatarView(name: store.me.name,
+                                       index: store.me.avatarIndex,
+                                       size: 52,
+                                       imageName: store.me.avatarImage)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8.3)
+                                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
+                                )
+                                .allowsHitTesting(false)
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 4)
+                    }
+                    .frame(height: 190)
+
                     Color.clear.frame(height: 34)
                 }
                 .listRowInsets(EdgeInsets())
@@ -142,15 +152,6 @@ struct MomentsView: View {
         .background(Color.weChatCard)
         .navigationTitle("朋友圈")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showCompose = true
-                } label: {
-                    Image(systemName: "camera")
-                }
-            }
-        }
         .sheet(isPresented: $showCompose) {
             PostMomentView()
         }
@@ -185,7 +186,7 @@ struct MomentCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AvatarView(name: moment.author, index: moment.avatarIndex, size: 42)
+            AvatarView(name: moment.author, index: moment.avatarIndex, size: 42, imageName: moment.avatarImage)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(moment.author)

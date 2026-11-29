@@ -35,8 +35,8 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "用于录制并发送语音消息。"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "用于连接同一 WiFi 下你自己部署的 AstrBot 服务，让聊天由你的 AI 伴侣来回复。"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.5"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "1.6"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
@@ -48,3 +48,4 @@ schemes:
         WeChatStyleChat: all
     archive:
       config: Release
+

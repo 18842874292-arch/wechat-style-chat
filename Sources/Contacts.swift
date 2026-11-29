@@ -94,7 +94,7 @@ struct ContactsView: View {
                             FriendProfileView(friend: friend)
                         } label: {
                             HStack(spacing: 12) {
-                                AvatarView(name: friend.name, index: friend.avatarIndex, size: 42)
+                                AvatarView(name: friend.name, index: friend.avatarIndex, size: 42, imageName: friend.avatarImage)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(friend.name)
                                         .font(.system(size: 16))
@@ -124,7 +124,7 @@ struct ContactsView: View {
                 }
             }
         }
-        .alert("标签功能在演示版中暂未实现", isPresented: $showTip) {
+        .alert("标签测试未开放", isPresented: $showTip) {
             Button("好", role: .cancel) {}
         }
     }
@@ -165,7 +165,7 @@ struct NewFriendsView: View {
 
             ForEach(store.requests) { request in
                 HStack(spacing: 12) {
-                    AvatarView(name: request.name, index: request.avatarIndex, size: 44)
+                    AvatarView(name: request.name, index: request.avatarIndex, size: 44, imageName: request.avatarImage)
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(request.name)
@@ -311,7 +311,7 @@ struct AddFriendView: View {
 
                 Section {
                     Button {
-                        feedback = "扫一扫功能在演示版中暂未实现"
+                        feedback = "扫一扫测试未开放，先用上面的搜索加人"
                         showFeedback = true
                     } label: {
                         HStack(spacing: 12) {
@@ -327,7 +327,7 @@ struct AddFriendView: View {
                     .listRowBackground(Color.weChatCard)
 
                     Button {
-                        feedback = "手机联系人功能在演示版中暂未实现"
+                        feedback = "手机联系人测试未开放"
                         showFeedback = true
                     } label: {
                         HStack(spacing: 12) {
@@ -369,12 +369,14 @@ struct FriendProfileView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showDeleteConfirm = false
+    @State private var comingSoon = ""
+    @State private var showComingSoon = false
 
     var body: some View {
         List {
             Section {
                 HStack(spacing: 16) {
-                    AvatarView(name: friend.name, index: friend.avatarIndex, size: 62)
+                    AvatarView(name: friend.name, index: friend.avatarIndex, size: 62, imageName: friend.avatarImage)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(friend.name)
                             .font(.system(size: 18, weight: .semibold))
@@ -384,6 +386,12 @@ struct FriendProfileView: View {
                         Text(friend.region)
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
+                        if let signature = friend.signature, !signature.isEmpty {
+                            Text(signature)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer()
                 }
@@ -414,8 +422,13 @@ struct FriendProfileView: View {
             }
 
             Section {
-                Button("投诉") {}
-                    .foregroundStyle(.primary)
+                Button {
+                    comingSoon = "投诉功能测试未开放"
+                    showComingSoon = true
+                } label: {
+                    Text("投诉")
+                        .foregroundStyle(.primary)
+                }
                 Button("删除联系人", role: .destructive) {
                     showDeleteConfirm = true
                 }
@@ -427,6 +440,9 @@ struct FriendProfileView: View {
         .background(Color.weChatBackground)
         .navigationTitle("详细资料")
         .navigationBarTitleDisplayMode(.inline)
+        .alert(comingSoon, isPresented: $showComingSoon) {
+            Button("好", role: .cancel) {}
+        }
         .confirmationDialog("删除后聊天记录也会一起清空", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("删除联系人", role: .destructive) {
                 store.deleteFriend(friend)
@@ -545,3 +561,4 @@ struct GroupListView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+

@@ -13,6 +13,7 @@ struct ChatDetailView: View {
     @EnvironmentObject private var photoLibrary: PhotoLibraryService
     @EnvironmentObject private var audio: AudioService
     @EnvironmentObject private var ai: AstrBotService
+    @EnvironmentObject private var chat: ChatSettings
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft = ""
@@ -66,6 +67,11 @@ struct ChatDetailView: View {
                                        peerName: conversation.title,
                                        peerIndex: conversation.avatarIndex,
                                        isPlaying: audio.playingID == message.id,
+                                       theme: chat.theme(for: conversation),
+                                       peerImage: conversation.avatarImage,
+                                       myImage: store.me.avatarImage,
+                                       myAvatarIndex: store.me.avatarIndex,
+                                       showsAvatar: chat.showAvatar,
                                        onTapImage: { name in
                                            viewerImage = MediaStore.image(named: name)
                                            showViewer = true
@@ -82,7 +88,10 @@ struct ChatDetailView: View {
                     }
 
                     if store.typingIDs.contains(conversation.id) {
-                        TypingIndicator(peerName: conversation.title, peerIndex: conversation.avatarIndex)
+                        TypingIndicator(peerName: conversation.title,
+                                        peerIndex: conversation.avatarIndex,
+                                        theme: chat.theme(for: conversation),
+                                        imageName: conversation.avatarImage)
                             .id("typing")
                     }
 
@@ -95,7 +104,10 @@ struct ChatDetailView: View {
                 .padding(.bottom, 10)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.weChatBackground)
+            .background(
+                ChatBackgroundView(imageName: conversation.backgroundImage ?? chat.defaultBackgroundImage,
+                                   hex: conversation.backgroundHex ?? chat.defaultBackgroundHex)
+            )
             .onTapGesture { inputFocused = false }
             .onChange(of: conversation.messages.count) { _ in
                 withAnimation(.easeOut(duration: 0.22)) {
@@ -115,7 +127,10 @@ struct ChatDetailView: View {
                 }
             }
         }
-        .background(Color.weChatBackground)
+        .background(
+            ChatBackgroundView(imageName: conversation.backgroundImage ?? chat.defaultBackgroundImage,
+                               hex: conversation.backgroundHex ?? chat.defaultBackgroundHex)
+        )
         .navigationTitle(conversation.title)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -345,20 +360,27 @@ struct ChatDetailView: View {
 struct TypingIndicator: View {
     let peerName: String
     let peerIndex: Int
+    var theme: BubbleTheme = BubbleTheme.builtins[0]
+    var imageName: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            AvatarView(name: peerName, index: peerIndex, size: 38)
+            AvatarView(name: peerName, index: peerIndex, size: 38, imageName: imageName)
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { _ in
                     Circle()
-                        .fill(Color.secondary.opacity(0.5))
+                        .fill(theme.otherTextColor.opacity(0.45))
                         .frame(width: 6, height: 6)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(BubbleShape(isMine: false).fill(Color.bubbleOther))
+            .background(
+                BubbleShape(isMine: false,
+                            corner: CGFloat(theme.corner),
+                            showTail: theme.showTail)
+                    .fill(theme.otherColor)
+            )
             Spacer(minLength: 54)
         }
     }
@@ -386,7 +408,8 @@ struct ChatInfoView: View {
                                 VStack(spacing: 10) {
                                     AvatarView(name: conversation.title,
                                                index: conversation.avatarIndex,
-                                               size: 62)
+                                               size: 62,
+                                               imageName: conversation.avatarImage)
                                     Text(conversation.title)
                                         .font(.system(size: 17, weight: .medium))
                                     if conversation.friendWeChatID == ChatStore.aiWeChatID {
@@ -448,8 +471,30 @@ struct ChatInfoView: View {
                                 get: { conversation.isPinned },
                                 set: { _ in store.togglePin(conversation.id) }
                             ))
-                            Button("查找聊天记录") {}
-                                .foregroundStyle(.primary)
+
+                            NavigationLink {
+                                ChatHistoryView(conversationID: conversationID)
+                            } label: {
+                                Label("聊天记录", systemImage: "clock.arrow.circlepath")
+                            }
+
+                            NavigationLink {
+                                ChatBackgroundSettingsView(conversationID: conversationID)
+                            } label: {
+                                Label("聊天背景", systemImage: "photo")
+                            }
+
+                            NavigationLink {
+                                ConversationBubbleThemeView(conversationID: conversationID)
+                            } label: {
+                                Label("聊天气泡", systemImage: "bubble.left.and.bubble.right")
+                            }
+
+                            NavigationLink {
+                                PeerProfileEditView(conversationID: conversationID)
+                            } label: {
+                                Label("编辑对方资料", systemImage: "person.crop.circle")
+                            }
                         }
                         .listRowBackground(Color.weChatCard)
 

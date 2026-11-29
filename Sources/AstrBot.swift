@@ -87,107 +87,145 @@ final class AstrBotService: ObservableObject {
     // MARK: 测试连接
 
     func testConnection() async -> String {
-        guard var request = authorizedRequest(path: "api/v1/openapi/chat/sessions") else {
-            return "地址格式不对"
-        }
-        request.httpMethod = "GET"
+        // AstrBot 4.x 的开放接口真实路径是 /api/v1/chat，没有 openapi 这一段；
+        // 老一点的版本/反代会用 /api/v1/openapi/chat，这里两个都试，避免再吃 404。
+        let paths = ["api/v1/chat/sessions", "api/v1/openapi/chat/sessions"]
+        var lastMessage = ""
 
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return "没有收到响应" }
-            if http.statusCode == 401 || http.statusCode == 403 {
-                return "API Key 被拒绝（\(http.statusCode)），检查 Key 和 chat 权限"
+        for path in paths {
+            guard var request = authorizedRequest(path: path) else {
+                return "地址格式不对，要像 http://192.168.1.38:6185 这样"
             }
-            if http.statusCode == 200 {
-                return "连接成功，AstrBot 活着"
+            request.httpMethod = "GET"
+
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse else { return "没有收到响应" }
+
+                switch http.statusCode {
+                case 200:
+                    return "连接成功（\(path)），AstrBot 活着"
+                case 401, 403:
+                    return "API Key 被拒绝（\(http.statusCode)），检查 Key 有没有填对、建 Key 时勾没勾 chat 权限"
+                case 404:
+                    lastMessage = "服务器返回 404：这个地址上没有 \(path)。请确认地址只写到端口（如 http://192.168.1.38:6185），别带 /api/v1。"
+                    continue
+                default:
+                    let text = String(data: data.prefix(220), encoding: .utf8) ?? ""
+                    return "服务器返回 \(http.statusCode)：\(text)"
+                }
+            } catch {
+                return "连不上：\(error.localizedDescription)\n请求的是 \(config.baseURL)/\(path)\n检查手机和 iPhone 是否同一个 WiFi、AstrBot 是否在跑"
             }
-            let text = String(data: data.prefix(300), encoding: .utf8) ?? ""
-            return "服务器返回 \(http.statusCode)：\(text)"
-        } catch {
-            return "连不上：\(error.localizedDescription)\n检查手机和 iPhone 是否同一个 WiFi、AstrBot 是否在跑"
         }
+
+        return lastMessage.isEmpty ? "两个接口路径都没连上，看看服务器地址" : lastMessage
     }
 
     // MARK: 流式对话
 
     func send(text: String) -> AsyncThrowingStream<AIStreamEvent, Error> {
-        let cfg = config
-        let ready = isReady
-        let baseRequest = authorizedRequest(path: "api/v1/openapi/chat")
-
-        guard ready, var request = baseRequest else {
-            let error: AIClientError = ready ? .badAddress : .notConfigured
-            return AsyncThrowingStream { $0.finish(throwing: error) }
+        guard isReady else {
+            return AsyncThrowingStream { $0.finish(throwing: AIClientError.notConfigured) }
         }
 
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-
-        var body: [String: Any] = [
+        let cfg = config
+        let body: [String: Any] = [
             "message": text,
             "session_id": cfg.sessionID,
             "username": cfg.username,
             "platform_id": "webchat",
             "enable_streaming": true
         ]
-
         guard let payload = try? JSONSerialization.data(withJSONObject: body) else {
             return AsyncThrowingStream { $0.finish(throwing: AIClientError.badAddress) }
         }
-        request.httpBody = payload
-        let finalRequest = request
+
+        var requests: [URLRequest] = []
+        for path in ["api/v1/chat", "api/v1/openapi/chat"] {
+            guard var request = authorizedRequest(path: path) else { continue }
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+            request.httpBody = payload
+            requests.append(request)
+        }
+        guard !requests.isEmpty else {
+            return AsyncThrowingStream { $0.finish(throwing: AIClientError.badAddress) }
+        }
 
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let (bytes, response) = try await URLSession.shared.bytes(for: finalRequest)
-                    guard let http = response as? HTTPURLResponse else {
-                        throw AIClientError.badAddress
-                    }
+                    var finished = false
 
-                    if http.statusCode == 401 || http.statusCode == 403 {
-                        throw AIClientError.unauthorized
-                    }
-                    guard http.statusCode == 200 else {
-                        var detail = ""
-                        for try await line in bytes.lines {
-                            detail += line + "\n"
-                            if detail.count > 300 { break }
+                    for (index, request) in requests.enumerated() {
+                        if Task.isCancelled { return }
+
+                        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                        guard let http = response as? HTTPURLResponse else {
+                            throw AIClientError.badAddress
                         }
-                        throw AIClientError.http(http.statusCode, detail)
-                    }
 
-                    for try await line in bytes.lines {
-                        guard line.hasPrefix("data:") else { continue }
-                        let raw = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        guard !raw.isEmpty,
-                              let jsonData = raw.data(using: .utf8),
-                              let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                        if http.statusCode == 401 || http.statusCode == 403 {
+                            throw AIClientError.unauthorized
+                        }
+
+                        // 第一条路径 404 时，悄悄换老路径再试一次
+                        if http.statusCode == 404, index == 0 {
                             continue
                         }
-                        guard let type = object["type"] as? String else { continue }
 
-                        switch type {
-                        case "plain", "complete":
-                            if let text = object["data"] as? String, !text.isEmpty {
-                                if type == "complete" {
-                                    continuation.yield(.replace(text))
-                                } else {
-                                    continuation.yield(.delta(text))
-                                }
+                        guard http.statusCode == 200 else {
+                            var detail = ""
+                            for try await line in bytes.lines {
+                                detail += line + "\n"
+                                if detail.count > 300 { break }
                             }
-                        case "error":
-                            let message = (object["data"] as? String) ?? "AI 那边出错了"
-                            throw AIClientError.http(500, message)
-                        case "end":
-                            continuation.finish()
-                            return
-                        default:
-                            continue
+                            throw AIClientError.http(http.statusCode, detail)
                         }
+
+                        for try await line in bytes.lines {
+                            guard line.hasPrefix("data:") else { continue }
+                            let raw = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                            guard !raw.isEmpty,
+                                  let jsonData = raw.data(using: .utf8),
+                                  let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                                continue
+                            }
+                            guard let type = object["type"] as? String else { continue }
+
+                            switch type {
+                            case "plain", "complete":
+                                if let text = object["data"] as? String, !text.isEmpty {
+                                    if type == "complete" {
+                                        continuation.yield(.replace(text))
+                                    } else {
+                                        continuation.yield(.delta(text))
+                                    }
+                                }
+                            case "error":
+                                let message = (object["data"] as? String) ?? "AI 那边出错了"
+                                throw AIClientError.http(500, message)
+                            case "end":
+                                finished = true
+                                continuation.finish()
+                                return
+                            default:
+                                continue
+                            }
+                        }
+
+                        if Task.isCancelled { return }
+                        finished = true
+                        continuation.finish()
+                        return
                     }
-                    continuation.finish()
+
+                    if !finished {
+                        continuation.finish(throwing: AIClientError.http(404,
+                            "两个接口路径都返回 404，确认服务器地址是不是 AstrBot 的 6185 面板"))
+                    }
                 } catch {
                     continuation.finish(throwing: error)
                 }

@@ -53,6 +53,19 @@ enum MediaStore {
         try? FileManager.default.removeItem(at: mediaDir.appendingPathComponent(name))
     }
 
+    /// 媒体目录占用大小，用于备份页展示
+    static func sizeText() -> String {
+        let files = (try? FileManager.default.contentsOfDirectory(at: mediaDir,
+                                                                  includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let total = files.reduce(Int64(0)) { partial, url in
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return partial + Int64(size)
+        }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: total)
+    }
+
     /// 生成一张演示用图片（首次启动时写入），让聊天里能看到图片消息的样子
     static func makeDemoImage() -> String {
         let size = CGSize(width: 900, height: 1200)

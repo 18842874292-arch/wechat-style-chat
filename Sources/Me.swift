@@ -1,6 +1,6 @@
 //
 //  Me.swift
-//  我、个人资料、设置、权限中心
+//  我、个人资料、设置、权限中心、AI 伴侣设置
 //
 
 import SwiftUI
@@ -12,6 +12,9 @@ struct MeView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var ai: AstrBotService
 
+    @State private var comingSoon = ""
+    @State private var showComingSoon = false
+
     var body: some View {
         List {
             Section {
@@ -19,7 +22,10 @@ struct MeView: View {
                     ProfileEditView()
                 } label: {
                     HStack(spacing: 16) {
-                        AvatarView(name: store.me.name, index: store.me.avatarIndex, size: 64)
+                        AvatarView(name: store.me.name,
+                                   index: store.me.avatarIndex,
+                                   size: 64,
+                                   imageName: store.me.avatarImage)
                         VStack(alignment: .leading, spacing: 7) {
                             Text(store.me.name)
                                 .font(.system(size: 19, weight: .semibold))
@@ -70,18 +76,48 @@ struct MeView: View {
             }
 
             Section {
-                HStack(spacing: 12) {
-                    SettingsIcon(color: .orange, icon: "star.fill")
-                    Text("服务")
+                NavigationLink {
+                    CustomizeView()
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(color: .purple, icon: "slider.horizontal.3")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("自定义")
+                            Text("头像、对方资料、聊天背景、气泡皮肤")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 .listRowBackground(Color.weChatCard)
+            } header: {
+                Text("个性化")
             }
 
             Section {
-                simpleRow(color: .green, icon: "square.grid.2x2.fill", title: "收藏")
-                simpleRow(color: .blue, icon: "photo.on.rectangle", title: "朋友圈")
-                simpleRow(color: .yellow, icon: "creditcard.fill", title: "卡包")
-                simpleRow(color: .red, icon: "face.smiling.fill", title: "表情")
+                Button {
+                    comingSoon = "收藏功能测试未开放，等以后再补"
+                    showComingSoon = true
+                } label: {
+                    simpleRow(color: .green, icon: "square.grid.2x2.fill", title: "收藏")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .listRowBackground(Color.weChatCard)
+
+                Button {
+                    comingSoon = "表情商店测试未开放，先在聊天里用系统 emoji"
+                    showComingSoon = true
+                } label: {
+                    simpleRow(color: .red, icon: "face.smiling.fill", title: "表情")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .listRowBackground(Color.weChatCard)
             }
 
             Section {
@@ -118,6 +154,9 @@ struct MeView: View {
         .scrollContentBackground(.hidden)
         .background(Color.weChatBackground)
         .navigationTitle("我")
+        .alert(comingSoon, isPresented: $showComingSoon) {
+            Button("好", role: .cancel) {}
+        }
     }
 
     private var aiSummary: String {
@@ -135,7 +174,7 @@ struct MeView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.tertiary)
         }
-        .listRowBackground(Color.weChatCard)
+        .contentShape(Rectangle())
     }
 }
 
@@ -143,23 +182,43 @@ struct MeView: View {
 
 struct ProfileEditView: View {
     @EnvironmentObject private var store: ChatStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
     @State private var signature = ""
+    @State private var pickedAvatar: UIImage?
+    @State private var showPicker = false
     @State private var loaded = false
 
     var body: some View {
         List {
             Section {
-                HStack {
-                    Spacer()
-                    AvatarView(name: name.isEmpty ? store.me.name : name, index: store.me.avatarIndex, size: 70)
-                    Spacer()
+                VStack(spacing: 10) {
+                    ZStack {
+                        if let pickedAvatar {
+                            Image(uiImage: pickedAvatar)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 76, height: 76)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        } else {
+                            AvatarView(name: name.isEmpty ? store.me.name : name,
+                                       index: store.me.avatarIndex,
+                                       size: 76,
+                                       imageName: store.me.avatarImage)
+                        }
+                    }
+                    .frame(width: 76, height: 76)
+
+                    Button("从相册换头像") { showPicker = true }
+                        .font(.system(size: 13))
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .listRowBackground(Color.weChatBackground)
+                .listRowSeparator(.hidden)
+            }
 
+            Section {
                 HStack {
                     Text("名字")
                     Spacer()
@@ -176,12 +235,12 @@ struct ProfileEditView: View {
                 }
                 .listRowBackground(Color.weChatCard)
 
-                HStack {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("个性签名")
-                    Spacer()
-                    TextField("写点什么", text: $signature)
-                        .multilineTextAlignment(.trailing)
+                    TextField("写点什么", text: $signature, axis: .vertical)
+                        .font(.system(size: 14))
                 }
+                .padding(.vertical, 4)
                 .listRowBackground(Color.weChatCard)
 
                 HStack {
@@ -191,6 +250,8 @@ struct ProfileEditView: View {
                         .foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.weChatCard)
+            } footer: {
+                Text("改完返回就自动保存；头像会真正存进 App 的 Media 目录，换设备时能一起备份走。")
             }
         }
         .listStyle(.insetGrouped)
@@ -205,8 +266,28 @@ struct ProfileEditView: View {
                 loaded = true
             }
         }
-        .onDisappear {
-            store.updateProfile(name: name.isEmpty ? store.me.name : name, signature: signature)
+        .onDisappear { save() }
+        .sheet(isPresented: $showPicker) {
+            PhotoPickerView { images in
+                pickedAvatar = images.first
+                showPicker = false
+            }
+        }
+    }
+
+    private func save() {
+        if let pickedAvatar {
+            let avatarName = MediaStore.save(pickedAvatar)
+            store.updateProfile(name: name.isEmpty ? store.me.name : name,
+                                signature: signature,
+                                avatarImage: avatarName,
+                                useNewAvatar: true)
+            self.pickedAvatar = nil
+        } else {
+            store.updateProfile(name: name.isEmpty ? store.me.name : name,
+                                signature: signature,
+                                avatarImage: nil,
+                                useNewAvatar: false)
         }
     }
 }
@@ -335,7 +416,8 @@ struct PermissionCenterView: View {
                 refreshMic()
             }
         }
-        .confirmationDialog("会清空所有聊天、好友和朋友圈，恢复到刚安装时的样子", isPresented: $showResetConfirm, titleVisibility: .visible) {
+        .confirmationDialog("会清空所有聊天、好友和朋友圈，恢复到刚安装时的样子",
+                            isPresented: $showResetConfirm, titleVisibility: .visible) {
             Button("重置演示数据", role: .destructive) {
                 photoLibrary.refreshStatus()
                 store.resetDemoData()
@@ -421,7 +503,7 @@ struct AIBuddySettingsView: View {
                 Text("连接")
             } footer: {
                 Text("""
-                服务器地址：手机上网址，形如 http://192.168.1.38:6185
+                服务器地址：手机上网址，形如 http://192.168.1.38:6185（结尾不要带 /api/v1）
                 API Key：在 AstrBot 面板「API Key」里新建，勾选 chat 权限
                 username：填阿羊的 QQ 号 2778308229，「小鱼」才认你是恋人
                 session_id：固定不变的任意串，换了就换新会话记忆
@@ -446,7 +528,7 @@ struct AIBuddySettingsView: View {
                         .foregroundStyle(testResult.contains("成功") ? Color.weChatGreen : .red)
                 }
             } footer: {
-                Text("测试只是请求会话列表，不会真的让小鱼说话，不花 token。")
+                Text("测试只是请求会话列表，不会真的让小鱼说话，不花 token。1.6 已把路径从 /api/v1/openapi/chat 改成 /api/v1/chat，两版都能自动兼容。")
             }
 
             Section {
@@ -454,7 +536,8 @@ struct AIBuddySettingsView: View {
                     ChatDetailView(conversationID: store.ensureAIConversation())
                 } label: {
                     HStack(spacing: 12) {
-                        AvatarView(name: "小鱼", index: 6, size: 34)
+                        AvatarView(name: "小鱼", index: 6, size: 34,
+                                   imageName: store.aiConversation?.avatarImage)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("小鱼")
                             Text("进入会话开始聊")
@@ -466,9 +549,20 @@ struct AIBuddySettingsView: View {
             }
 
             Section {
-                Text("手机端要先把 AstrBot 跑起来：Linux 终端里 cd /root/AstrBot && .venv/bin/python main.py；出门在外要连就得内网穿透，局域网里用最简单。")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("报错对照").font(.system(size: 13, weight: .medium))
+                    Text("• 404：地址拼错或端点不对。1.6 已修；确认地址只到端口，不带 /api/v1。")
+                    Text("• 401 / 403：API Key 没填、抄错，或者建 Key 时没勾 chat 权限；如果 username 是管理员号，还要 chat:admin。")
+                    Text("• 连不上 / 超时：手机和 iPhone 不在同一个 WiFi，或手机端 AstrBot 没启动。")
+                    Text("• 能连上但小鱼不回：会话里点发送看红字提示，多半是 AstrBot 那边的 provider 没配好。")
+                }
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 4)
+            } header: {
+                Text("连不上怎么办")
+            } footer: {
+                Text("手机端启动：Linux 终端 cd /root/AstrBot && .venv/bin/python main.py；出门在外要连就得内网穿透，局域网最简单。")
             }
         }
         .listStyle(.insetGrouped)
@@ -494,10 +588,11 @@ struct AIBuddySettingsView: View {
 
 struct SettingsView: View {
     @EnvironmentObject private var store: ChatStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var showClearConfirm = false
     @State private var showResetConfirm = false
+    @State private var comingSoon = ""
+    @State private var showComingSoon = false
 
     var body: some View {
         List {
@@ -513,17 +608,55 @@ struct SettingsView: View {
 
             Section {
                 NavigationLink {
+                    CustomizeView()
+                } label: {
+                    Text("自定义")
+                }
+                .listRowBackground(Color.weChatCard)
+
+                NavigationLink {
+                    ChatBackgroundSettingsView(conversationID: nil)
+                } label: {
+                    Text("默认聊天背景")
+                }
+                .listRowBackground(Color.weChatCard)
+
+                NavigationLink {
+                    BubbleThemeListView()
+                } label: {
+                    Text("聊天气泡")
+                }
+                .listRowBackground(Color.weChatCard)
+
+                NavigationLink {
+                    BackupView()
+                } label: {
+                    Text("聊天记录备份与恢复")
+                }
+                .listRowBackground(Color.weChatCard)
+            } header: {
+                Text("自定义")
+            }
+
+            Section {
+                NavigationLink {
                     PermissionCenterView()
                 } label: {
                     Text("权限管理")
                 }
                 .listRowBackground(Color.weChatCard)
 
-                HStack {
-                    Text("新消息通知")
-                    Spacer()
-                    Text("已开启")
-                        .foregroundStyle(.secondary)
+                Button {
+                    comingSoon = "系统通知还没接（要写 Notification Service），测试未开放"
+                    showComingSoon = true
+                } label: {
+                    HStack {
+                        Text("新消息通知")
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text("未接入")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .listRowBackground(Color.weChatCard)
 
@@ -534,6 +667,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.weChatCard)
+            } header: {
+                Text("通用")
             }
 
             Section {
@@ -547,10 +682,25 @@ struct SettingsView: View {
             .listRowBackground(Color.weChatCard)
 
             Section {
+                NavigationLink {
+                    ChangelogView()
+                } label: {
+                    HStack {
+                        Text("更新日志")
+                        Spacer()
+                        Text("v1.6")
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .listRowBackground(Color.weChatCard)
+
                 HStack {
                     Text("关于")
                     Spacer()
-                    Text("星结 1.5")
+                    Text("星结 1.6")
                         .foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.weChatCard)
@@ -574,6 +724,9 @@ struct SettingsView: View {
                 store.resetDemoData()
             }
             Button("取消", role: .cancel) {}
+        }
+        .alert(comingSoon, isPresented: $showComingSoon) {
+            Button("好", role: .cancel) {}
         }
     }
 }

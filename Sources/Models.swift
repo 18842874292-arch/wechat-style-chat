@@ -41,6 +41,13 @@ struct Conversation: Identifiable, Codable, Hashable {
     var isPinned: Bool = false
     var isMuted: Bool = false
 
+    // 以下均为可选，旧版 state.json 缺字段也能正常解码
+    var avatarImage: String? = nil       // 自定义头像文件名（Documents/Media）
+    var signature: String? = nil         // 对方个性签名 / 备注
+    var backgroundImage: String? = nil   // 本会话聊天背景图文件名
+    var backgroundHex: String? = nil     // 本会话聊天背景纯色（#RRGGBB）
+    var bubbleThemeID: String? = nil     // 本会话单独的气泡主题
+
     var lastTime: Date { messages.last?.time ?? .distantPast }
 
     var previewText: String {
@@ -63,6 +70,8 @@ struct Friend: Identifiable, Codable, Hashable {
     var phone: String = ""
     var avatarIndex: Int
     var region: String = "辽宁 大连"
+    var avatarImage: String? = nil
+    var signature: String? = nil
 }
 
 enum RequestStatus: String, Codable, Hashable {
@@ -79,6 +88,7 @@ struct FriendRequest: Identifiable, Codable, Hashable {
     var message: String
     var time = Date()
     var status: RequestStatus = .pending
+    var avatarImage: String? = nil
 }
 
 struct Moment: Identifiable, Codable, Hashable {
@@ -90,6 +100,8 @@ struct Moment: Identifiable, Codable, Hashable {
     var time = Date()
     var likes: Int = 0
     var likedByMe: Bool = false
+    var avatarImage: String? = nil
+    var linkURL: String? = nil
 }
 
 struct FriendCandidate: Identifiable, Hashable {
@@ -106,6 +118,7 @@ struct MeProfile: Codable, Hashable {
     var avatarIndex: Int = 6
     var signature: String = "记录一下生活"
     var region: String = "辽宁 大连"
+    var avatarImage: String? = nil
 }
 
 struct IdentifiedImage: Identifiable {

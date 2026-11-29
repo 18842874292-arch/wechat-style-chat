@@ -133,6 +133,7 @@ final class ChatStore: ObservableObject {
         if let existing = aiConversation { return existing.id }
         var conversation = Conversation(title: "小鱼", avatarIndex: 6, friendWeChatID: Self.aiWeChatID)
         conversation.isPinned = true
+        conversation.signature = "你的 AI 伴侣"
         conversation.messages = [
             Message(kind: .system,
                     text: "这里接的是你自己的 AstrBot，人格「小鱼」",
@@ -377,9 +378,52 @@ final class ChatStore: ObservableObject {
         save()
     }
 
-    func updateProfile(name: String, signature: String) {
+    func updateProfile(name: String, signature: String, avatarImage: String? = nil, useNewAvatar: Bool = false) {
         me.name = name
         me.signature = signature
+        if useNewAvatar {
+            me.avatarImage = avatarImage
+        }
+        save()
+    }
+
+    /// 改「对方」的资料：昵称、签名、头像（头像只有主动更换时才覆盖）
+    func updatePeer(id: UUID, title: String, signature: String,
+                    avatarImage: String? = nil, useNewAvatar: Bool = false) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { conversations[index].title = trimmed }
+        conversations[index].signature = signature
+        if useNewAvatar {
+            conversations[index].avatarImage = avatarImage
+        }
+
+        // 如果这个会话对应通讯录里的好友，一起同步
+        let wxid = conversations[index].friendWeChatID
+        if let friendIndex = friends.firstIndex(where: { $0.wechatID == wxid }) {
+            if !trimmed.isEmpty { friends[friendIndex].name = trimmed }
+            friends[friendIndex].signature = signature
+            if useNewAvatar { friends[friendIndex].avatarImage = avatarImage }
+        }
+        save()
+    }
+
+    // MARK: 聊天背景
+
+    func setBackground(id: UUID, hex: String?, image: String?) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].backgroundHex = hex
+        conversations[index].backgroundImage = image
+        save()
+    }
+
+    func clearBackground(id: UUID) {
+        setBackground(id: id, hex: nil, image: nil)
+    }
+
+    func setBubbleTheme(id: UUID, themeID: String?) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].bubbleThemeID = themeID
         save()
     }
 
@@ -431,18 +475,34 @@ final class ChatStore: ObservableObject {
 
     // MARK: 持久化
 
-    private struct Snapshot: Codable {
-        var me: MeProfile
-        var friends: [Friend]
-        var requests: [FriendRequest]
-        var conversations: [Conversation]
-        var moments: [Moment]
+    func exportSnapshot() -> ChatSnapshot {
+        ChatSnapshot(me: me,
+                     friends: friends,
+                     requests: requests,
+                     conversations: conversations,
+                     moments: moments)
+    }
+
+    func applySnapshot(_ snapshot: ChatSnapshot) {
+        for task in replyTasks.values { task.cancel() }
+        for task in aiTasks.values { task.cancel() }
+        replyTasks.removeAll()
+        aiTasks.removeAll()
+        typingIDs.removeAll()
+
+        me = snapshot.me
+        friends = snapshot.friends
+        requests = snapshot.requests
+        conversations = snapshot.conversations
+        moments = snapshot.moments
+        save()
+        ensureAIConversation()
     }
 
     @discardableResult
     private func load() -> Bool {
         guard let data = try? Data(contentsOf: stateURL) else { return false }
-        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return false }
+        guard let snapshot = try? JSONDecoder().decode(ChatSnapshot.self, from: data) else { return false }
         me = snapshot.me
         friends = snapshot.friends
         requests = snapshot.requests
@@ -452,11 +512,11 @@ final class ChatStore: ObservableObject {
     }
 
     private func save() {
-        let snapshot = Snapshot(me: me,
-                                friends: friends,
-                                requests: requests,
-                                conversations: conversations,
-                                moments: moments)
+        let snapshot = ChatSnapshot(me: me,
+                                    friends: friends,
+                                    requests: requests,
+                                    conversations: conversations,
+                                    moments: moments)
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         try? data.write(to: stateURL, options: .atomic)
     }
@@ -572,4 +632,14 @@ final class ChatStore: ObservableObject {
 
         save()
     }
+}
+
+// MARK: - 快照结构（本机持久化 / 跨设备备份共用）
+
+struct ChatSnapshot: Codable {
+    var me: MeProfile
+    var friends: [Friend]
+    var requests: [FriendRequest]
+    var conversations: [Conversation]
+    var moments: [Moment]
 }

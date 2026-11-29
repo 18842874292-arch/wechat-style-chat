@@ -11,6 +11,7 @@ struct WeChatStyleApp: App {
     @StateObject private var photoLibrary = PhotoLibraryService()
     @StateObject private var audio = AudioService()
     @StateObject private var ai = AstrBotService()
+    @StateObject private var chat = ChatSettings()
 
     var body: some Scene {
         WindowGroup {
@@ -19,6 +20,7 @@ struct WeChatStyleApp: App {
                 .environmentObject(photoLibrary)
                 .environmentObject(audio)
                 .environmentObject(ai)
+                .environmentObject(chat)
         }
     }
 }
@@ -31,7 +33,7 @@ struct RootTabView: View {
             NavigationStack {
                 ChatListView()
             }
-            .tabItem { Label("星结", systemImage: "message.fill") }
+            .tabItem { Label("消息", systemImage: "message.fill") }
             .badge(store.totalUnread)
 
             NavigationStack {
@@ -39,11 +41,7 @@ struct RootTabView: View {
             }
             .tabItem { Label("通讯录", systemImage: "person.2.fill") }
 
-            NavigationStack {
-                DiscoverView()
-            }
-            .tabItem { Label("发现", systemImage: "safari.fill") }
-
+            // 「发现」整块先隐藏（朋友圈入口暂时留在代码里，以后单独做）
             NavigationStack {
                 MeView()
             }
@@ -68,7 +66,7 @@ struct PlaceholderView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
-            Text("演示版未开放")
+            Text("测试未开放")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

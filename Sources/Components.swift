@@ -86,14 +86,23 @@ struct AvatarView: View {
     let name: String
     let index: Int
     var size: CGFloat = 46
+    var imageName: String? = nil
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                .fill(AvatarPalette.gradient(for: index))
-            Text(String(name.prefix(1)))
-                .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(.white)
+            if let imageName, let image = MediaStore.image(named: imageName) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.16, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
+                    .fill(AvatarPalette.gradient(for: index))
+                Text(String(name.prefix(1)))
+                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
         }
         .frame(width: size, height: size)
     }
@@ -103,11 +112,16 @@ struct AvatarView: View {
 
 struct BubbleShape: Shape {
     let isMine: Bool
+    var corner: CGFloat = 15
+    var showTail: Bool = true
 
     private let tailWidth: CGFloat = 8
-    private let corner: CGFloat = 15
 
     func path(in rect: CGRect) -> Path {
+        guard showTail else {
+            return Path(roundedRect: rect, cornerRadius: corner, style: .continuous)
+        }
+
         let bodyRect: CGRect
         if isMine {
             bodyRect = CGRect(x: rect.minX, y: rect.minY,
@@ -216,11 +230,14 @@ struct MessageRow: View {
     let peerName: String
     let peerIndex: Int
     let isPlaying: Bool
+    var theme: BubbleTheme = BubbleTheme.builtins[0]
+    var peerImage: String? = nil
+    var myImage: String? = nil
+    var myAvatarIndex: Int = 6
+    var showsAvatar: Bool = true
     var onTapImage: (String) -> Void
     var onTapVoice: (Message) -> Void
     var onLongPress: (Message) -> Void
-
-    private let myAvatarIndex = 6
 
     var body: some View {
         if message.sender == .system {
@@ -234,19 +251,27 @@ struct MessageRow: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 if message.isMine {
-                    Spacer(minLength: 54)
+                    Spacer(minLength: showsAvatar ? 54 : 30)
                 } else {
-                    AvatarView(name: peerName, index: peerIndex, size: 38)
-                        .padding(.top, 2)
+                    if showsAvatar {
+                        AvatarView(name: peerName, index: peerIndex, size: 38, imageName: peerImage)
+                            .padding(.top, 2)
+                    } else {
+                        Spacer().frame(width: 4)
+                    }
                 }
 
                 bubble
 
                 if message.isMine {
-                    AvatarView(name: "我", index: myAvatarIndex, size: 38)
-                        .padding(.top, 2)
+                    if showsAvatar {
+                        AvatarView(name: "我", index: myAvatarIndex, size: 38, imageName: myImage)
+                            .padding(.top, 2)
+                    } else {
+                        Spacer().frame(width: 4)
+                    }
                 } else {
-                    Spacer(minLength: 54)
+                    Spacer(minLength: showsAvatar ? 54 : 30)
                 }
             }
         }
@@ -267,13 +292,15 @@ struct MessageRow: View {
     private var textBubble: some View {
         Text(message.text)
             .font(.system(size: 16))
-            .foregroundStyle(.primary)
+            .foregroundStyle(message.isMine ? theme.mineTextColor : theme.otherTextColor)
             .padding(.leading, message.isMine ? 13 : 21)
             .padding(.trailing, message.isMine ? 21 : 13)
             .padding(.vertical, 9)
             .background(
-                BubbleShape(isMine: message.isMine)
-                    .fill(message.isMine ? Color.bubbleMine : Color.bubbleOther)
+                BubbleShape(isMine: message.isMine,
+                            corner: CGFloat(theme.corner),
+                            showTail: theme.showTail)
+                    .fill(message.isMine ? theme.mineColor : theme.otherColor)
             )
             .onLongPressGesture { onLongPress(message) }
     }
@@ -306,27 +333,29 @@ struct MessageRow: View {
         HStack(spacing: 8) {
             Image(systemName: isPlaying ? "waveform" : "play.circle.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(isPlaying ? Color.weChatGreen : Color.secondary)
+                .foregroundStyle(isPlaying ? Color.weChatGreen : (message.isMine ? theme.mineTextColor.opacity(0.75) : theme.otherTextColor.opacity(0.6)))
 
             HStack(spacing: 2) {
                 ForEach(0..<6, id: \.self) { index in
                     Capsule()
-                        .fill(Color.secondary.opacity(0.45))
+                        .fill((message.isMine ? theme.mineTextColor : theme.otherTextColor).opacity(0.35))
                         .frame(width: 2, height: CGFloat([8, 15, 10, 17, 9, 13][index]))
                 }
             }
 
             Text("\(Int(message.duration.rounded()))″")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(message.isMine ? theme.mineTextColor.opacity(0.75) : theme.otherTextColor.opacity(0.7))
                 .frame(minWidth: 20, alignment: .trailing)
         }
         .padding(.leading, message.isMine ? 13 : 20)
         .padding(.trailing, message.isMine ? 20 : 13)
         .padding(.vertical, 10)
         .background(
-            BubbleShape(isMine: message.isMine)
-                .fill(message.isMine ? Color.bubbleMine : Color.bubbleOther)
+            BubbleShape(isMine: message.isMine,
+                        corner: CGFloat(theme.corner),
+                        showTail: theme.showTail)
+                .fill(message.isMine ? theme.mineColor : theme.otherColor)
         )
         .onTapGesture { onTapVoice(message) }
         .onLongPressGesture { onLongPress(message) }
