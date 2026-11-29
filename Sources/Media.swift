@@ -131,7 +131,7 @@ final class PhotoLibraryService: ObservableObject {
             let manager = PHImageManager.default()
             let requestOptions = PHImageRequestOptions()
             requestOptions.isSynchronous = true
-            requestOptions.deliveryMode = .fast
+            requestOptions.deliveryMode = .fastFormat
             requestOptions.resizeMode = .fast
             requestOptions.isNetworkAccessAllowed = true
 

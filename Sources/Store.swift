@@ -99,7 +99,7 @@ final class ChatStore: ObservableObject {
             case .image:
                 reply = ["好看！", "这照片拍得不错", "在哪拍的？"][Int.random(in: 0..<3)]
             case .voice:
-                reply = ["听到了哈哈", "声音还挺清楚"]
+                reply = ["听到了哈哈", "声音还挺清楚"].randomElement() ?? "听到了"
             default:
                 reply = Self.replies.randomElement() ?? "收到"
             }
