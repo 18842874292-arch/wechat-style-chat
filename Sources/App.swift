@@ -10,6 +10,7 @@ struct WeChatStyleApp: App {
     @StateObject private var store = ChatStore()
     @StateObject private var photoLibrary = PhotoLibraryService()
     @StateObject private var audio = AudioService()
+    @StateObject private var ai = AstrBotService()
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,7 @@ struct WeChatStyleApp: App {
                 .environmentObject(store)
                 .environmentObject(photoLibrary)
                 .environmentObject(audio)
+                .environmentObject(ai)
         }
     }
 }

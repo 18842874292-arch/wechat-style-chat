@@ -10,6 +10,7 @@ import AVFoundation
 
 struct MeView: View {
     @EnvironmentObject private var store: ChatStore
+    @EnvironmentObject private var ai: AstrBotService
 
     var body: some View {
         List {
@@ -41,6 +42,31 @@ struct MeView: View {
                     .padding(.vertical, 12)
                 }
                 .listRowBackground(Color.weChatCard)
+            }
+
+            Section {
+                NavigationLink {
+                    AIBuddySettingsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(color: Color.weChatGreen, icon: "sparkles")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("AI 伴侣（小鱼）")
+                            Text(aiSummary)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .listRowBackground(Color.weChatCard)
+            } header: {
+                Text("AI")
+            } footer: {
+                Text("把聊天接到你自己部署的 AstrBot，回复来自「小鱼」人格。")
             }
 
             Section {
@@ -92,6 +118,12 @@ struct MeView: View {
         .scrollContentBackground(.hidden)
         .background(Color.weChatBackground)
         .navigationTitle("我")
+    }
+
+    private var aiSummary: String {
+        if !ai.config.enabled { return "已关闭" }
+        if ai.config.apiKey.isEmpty { return "还没填 API Key，点这里配置" }
+        return ai.config.baseURL
     }
 
     private func simpleRow(color: Color, icon: String, title: String) -> some View {
@@ -352,6 +384,108 @@ struct PermissionCenterView: View {
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
+        }
+    }
+}
+
+// MARK: - AI 伴侣设置
+
+struct AIBuddySettingsView: View {
+    @EnvironmentObject private var store: ChatStore
+    @EnvironmentObject private var ai: AstrBotService
+
+    @State private var testing = false
+    @State private var testResult = ""
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("启用 AI 伴侣", isOn: $ai.config.enabled)
+
+                TextField("服务器地址", text: $ai.config.baseURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                SecureField("API Key", text: $ai.config.apiKey)
+
+                TextField("身份 username", text: $ai.config.username)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                TextField("session_id", text: $ai.config.sessionID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("连接")
+            } footer: {
+                Text("""
+                服务器地址：手机上网址，形如 http://192.168.1.38:6185
+                API Key：在 AstrBot 面板「API Key」里新建，勾选 chat 权限
+                username：填阿羊的 QQ 号 2778308229，「小鱼」才认你是恋人
+                session_id：固定不变的任意串，换了就换新会话记忆
+                """)
+            }
+
+            Section {
+                Button {
+                    runTest()
+                } label: {
+                    HStack {
+                        Text(testing ? "正在测试…" : "测试连接")
+                        Spacer()
+                        if testing { ProgressView() }
+                    }
+                }
+                .disabled(testing || ai.config.baseURL.isEmpty)
+
+                if !testResult.isEmpty {
+                    Text(testResult)
+                        .font(.system(size: 13))
+                        .foregroundStyle(testResult.contains("成功") ? Color.weChatGreen : .red)
+                }
+            } footer: {
+                Text("测试只是请求会话列表，不会真的让小鱼说话，不花 token。")
+            }
+
+            Section {
+                NavigationLink {
+                    ChatDetailView(conversationID: store.ensureAIConversation())
+                } label: {
+                    HStack(spacing: 12) {
+                        AvatarView(name: "小鱼", index: 6, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("小鱼")
+                            Text("进入会话开始聊")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Text("手机端要先把 AstrBot 跑起来：Linux 终端里 cd /root/AstrBot && .venv/bin/python main.py；出门在外要连就得内网穿透，局域网里用最简单。")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.weChatBackground)
+        .navigationTitle("AI 伴侣")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: ai.config.baseURL) { _ in testResult = "" }
+        .onChange(of: ai.config.apiKey) { _ in testResult = "" }
+    }
+
+    private func runTest() {
+        testing = true
+        testResult = ""
+        Task {
+            testResult = await ai.testConnection()
+            testing = false
         }
     }
 }

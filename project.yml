@@ -30,6 +30,7 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "用于把聊天中的图片保存到你的相册。"
         INFOPLIST_KEY_NSCameraUsageDescription: "用于拍照并发送给好友。"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "用于录制并发送语音消息。"
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "用于连接同一 WiFi 下你自己部署的 AstrBot 服务，让聊天由你的 AI 伴侣来回复。"
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.2"
         CURRENT_PROJECT_VERSION: "2"

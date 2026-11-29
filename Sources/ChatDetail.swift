@@ -12,6 +12,7 @@ struct ChatDetailView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var photoLibrary: PhotoLibraryService
     @EnvironmentObject private var audio: AudioService
+    @EnvironmentObject private var ai: AstrBotService
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft = ""
@@ -26,6 +27,7 @@ struct ChatDetailView: View {
     @State private var selectedMessage: Message?
     @State private var showMessageActions = false
     @State private var voiceTouchActive = false
+    @State private var showAIOnlyHint = false
 
     @FocusState private var inputFocused: Bool
 
@@ -171,6 +173,11 @@ struct ChatDetailView: View {
         } message: {
             Text("发送语音需要用到麦克风，请在系统设置里允许「微信风聊天」访问麦克风。")
         }
+        .alert("这是 AI 会话", isPresented: $showAIOnlyHint) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("小鱼只能收文字：图片和语音还要做转写才能喂给模型，这一版先只支持打字。")
+        }
         .confirmationDialog("消息操作", isPresented: $showMessageActions, titleVisibility: .visible) {
             Button("复制文字") {
                 if let message = selectedMessage {
@@ -207,7 +214,11 @@ struct ChatDetailView: View {
             HStack(spacing: 10) {
                 Button {
                     inputFocused = false
-                    showAttachment = true
+                    if store.isAIConversation(conversation.id) {
+                        showAIOnlyHint = true
+                    } else {
+                        showAttachment = true
+                    }
                 } label: {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 23))
@@ -240,6 +251,10 @@ struct ChatDetailView: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { _ in
+                                    if store.isAIConversation(conversation.id) {
+                                        showAIOnlyHint = true
+                                        return
+                                    }
                                     voiceTouchActive = true
                                     if !audio.isRecording {
                                         beginRecording()
@@ -252,7 +267,11 @@ struct ChatDetailView: View {
                         )
                 } else {
                     Button {
-                        store.sendText(draft, to: conversation.id)
+                        if store.isAIConversation(conversation.id) {
+                            store.sendAIText(draft, to: conversation.id, service: ai)
+                        } else {
+                            store.sendText(draft, to: conversation.id)
+                        }
                         draft = ""
                     } label: {
                         Text("发送")
@@ -351,6 +370,7 @@ struct ChatInfoView: View {
     let conversationID: UUID
 
     @EnvironmentObject private var store: ChatStore
+    @EnvironmentObject private var ai: AstrBotService
     @Environment(\.dismiss) private var dismiss
 
     @State private var showClearConfirm = false
@@ -369,7 +389,11 @@ struct ChatInfoView: View {
                                                size: 62)
                                     Text(conversation.title)
                                         .font(.system(size: 17, weight: .medium))
-                                    if !conversation.friendWeChatID.isEmpty {
+                                    if conversation.friendWeChatID == ChatStore.aiWeChatID {
+                                        Text("由 AstrBot 驱动")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                    } else if !conversation.friendWeChatID.isEmpty {
                                         Text("微信号：\(conversation.friendWeChatID)")
                                             .font(.system(size: 12))
                                             .foregroundStyle(.secondary)
@@ -380,6 +404,39 @@ struct ChatInfoView: View {
                             .padding(.vertical, 12)
                             .listRowBackground(Color.weChatBackground)
                             .listRowSeparator(.hidden)
+                        }
+
+                        if conversation.friendWeChatID == ChatStore.aiWeChatID {
+                            Section {
+                                HStack {
+                                    Text("服务器")
+                                    Spacer()
+                                    Text(ai.config.baseURL)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                HStack {
+                                    Text("API Key")
+                                    Spacer()
+                                    Text(ai.config.apiKey.isEmpty ? "未配置" : "已配置")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(ai.config.apiKey.isEmpty ? Color.orange : Color.secondary)
+                                }
+                                HStack {
+                                    Text("状态")
+                                    Spacer()
+                                    Text(ai.isReady ? "可以对话" : "还没配好")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(ai.isReady ? Color.weChatGreen : .orange)
+                                }
+                                NavigationLink("去配置 AI 伴侣") {
+                                    AIBuddySettingsView()
+                                }
+                            } header: {
+                                Text("AI 连接")
+                            }
+                            .listRowBackground(Color.weChatCard)
                         }
 
                         Section {

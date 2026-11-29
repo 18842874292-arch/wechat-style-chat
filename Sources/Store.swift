@@ -18,6 +18,7 @@ final class ChatStore: ObservableObject {
     @Published var activeConversationID: UUID?
 
     private var replyTasks: [UUID: Task<Void, Never>] = [:]
+    private var aiTasks: [UUID: Task<Void, Never>] = [:]
     private let stateURL: URL
 
     init() {
@@ -25,7 +26,7 @@ final class ChatStore: ObservableObject {
         if !load() {
             seed()
         }
-    }
+        ensureAIConversation()
 
     // MARK: 统计
 
@@ -118,6 +119,110 @@ final class ChatStore: ObservableObject {
         "好，那就这样定了 👍"
     ]
 
+    // MARK: AI 伴侣（AstrBot）
+
+    static let aiWeChatID = "astrbot"
+
+    var aiConversation: Conversation? {
+        conversations.first { !$0.isGroup && $0.friendWeChatID == Self.aiWeChatID }
+    }
+
+    @discardableResult
+    func ensureAIConversation() -> UUID {
+        if let existing = aiConversation { return existing.id }
+        var conversation = Conversation(title: "小鱼", avatarIndex: 6, friendWeChatID: Self.aiWeChatID)
+        conversation.isPinned = true
+        conversation.messages = [
+            Message(kind: .system,
+                    text: "这里接的是你自己的 AstrBot，人格「小鱼」",
+                    sender: .system,
+                    time: Date())
+        ]
+        conversations.append(conversation)
+        save()
+        return conversation.id
+    }
+
+    func isAIConversation(_ id: UUID) -> Bool {
+        conversation(id: id)?.friendWeChatID == Self.aiWeChatID
+    }
+
+    func sendAIText(_ text: String, to id: UUID, service: AstrBotService) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+
+        conversations[index].messages.append(Message(kind: .text, text: trimmed, sender: .me))
+        save()
+
+        aiTasks[id]?.cancel()
+        typingIDs.insert(id)
+
+        let replyID = UUID()
+        let reply = Message(id: replyID, kind: .text, text: "", sender: .other)
+        aiTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            var buffer = ""
+            var failed: String?
+            var appended = false
+
+            func paint(_ text: String, errorHint: String? = nil) {
+                if appended {
+                    self.updateMessage(replyID, in: id, text: text)
+                } else if !text.isEmpty || errorHint != nil {
+                    if let ci = self.conversations.firstIndex(where: { $0.id == id }) {
+                        self.conversations[ci].messages.append(reply)
+                        appended = true
+                    }
+                    if let errorHint {
+                        self.updateMessage(replyID, in: id, text: errorHint)
+                    } else {
+                        self.updateMessage(replyID, in: id, text: text)
+                    }
+                }
+            }
+
+            do {
+                for try await event in service.send(text: trimmed) {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .delta(let chunk):
+                        buffer += chunk
+                    case .replace(let full):
+                        buffer = full
+                    }
+                    self.typingIDs.remove(id)
+                    paint(buffer)
+                }
+            } catch {
+                failed = error.localizedDescription
+            }
+
+            if Task.isCancelled { return }
+
+            if let failed {
+                let shown = buffer.isEmpty ? "（连不上 AstrBot）\(failed)" : buffer + "\n\n［连接中断：\(failed)］"
+                paint(shown, errorHint: shown)
+            } else if buffer.isEmpty {
+                paint("（小鱼这次没说出话来）", errorHint: "（小鱼这次没说出话来）")
+            }
+
+            self.typingIDs.remove(id)
+            if let index = self.conversations.firstIndex(where: { $0.id == id }),
+               self.activeConversationID != id,
+               !self.conversations[index].isMuted {
+                self.conversations[index].unread += 1
+            }
+            self.save()
+        }
+    }
+
+    func updateMessage(_ messageID: UUID, in conversationID: UUID, text: String) {
+        guard let ci = conversations.firstIndex(where: { $0.id == conversationID }),
+              let mi = conversations[ci].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        conversations[ci].messages[mi].text = text
+    }
+
     func markRead(_ id: UUID) {
         guard let index = conversations.firstIndex(where: { $0.id == id }),
               conversations[index].unread != 0 else { return }
@@ -147,6 +252,8 @@ final class ChatStore: ObservableObject {
     func deleteConversation(_ id: UUID) {
         replyTasks[id]?.cancel()
         replyTasks[id] = nil
+        aiTasks[id]?.cancel()
+        aiTasks[id] = nil
         typingIDs.remove(id)
         conversations.removeAll { $0.id == id }
         save()
@@ -303,7 +410,9 @@ final class ChatStore: ObservableObject {
 
     func clearAllChats() {
         for task in replyTasks.values { task.cancel() }
+        for task in aiTasks.values { task.cancel() }
         replyTasks.removeAll()
+        aiTasks.removeAll()
         typingIDs.removeAll()
         conversations.removeAll()
         save()
@@ -316,6 +425,7 @@ final class ChatStore: ObservableObject {
         moments = []
         me = MeProfile()
         seed()
+        ensureAIConversation()
     }
 
     // MARK: 持久化
