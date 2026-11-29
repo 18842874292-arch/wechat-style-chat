@@ -41,6 +41,12 @@ struct RootTabView: View {
             }
             .tabItem { Label("通讯录", systemImage: "person.2.fill") }
 
+            // 原来的「发现」位置改成「搜索」，内置网页浏览器
+            NavigationStack {
+                SearchBrowserView()
+            }
+            .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+
             // 「发现」整块先隐藏（朋友圈入口暂时留在代码里，以后单独做）
             NavigationStack {
                 MeView()

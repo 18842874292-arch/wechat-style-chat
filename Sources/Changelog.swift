@@ -15,6 +15,15 @@ struct ChangelogEntry: Identifiable {
 
 enum Changelog {
     static let entries: [ChangelogEntry] = [
+        ChangelogEntry(version: "1.7", date: "2026-11-30", title: "搜索栏目（内置浏览器）",
+                       items: [
+                        "底部四个栏目变成：消息 / 通讯录 / 搜索 / 我，原来的发现位换成搜索",
+                        "搜索栏目里内置网页浏览器，不用跳出星结就能浏览网页",
+                        "搜关键词会用必应出结果；输入带点的网址（如 github.com）直接当网址打开",
+                        "底部工具栏有后退、前进、刷新、用 Safari 打开、分享链接、回首页",
+                        "首页放了 8 个常用站点快捷入口：百度、必应、B 站、知乎、微博、GitHub、淘宝、AstrBot 面板",
+                        "http 网站被系统限制打不开时，会弹「用 Safari 打开」的按钮兜底"
+                       ]),
         ChangelogEntry(version: "1.6", date: "2026-11-30", title: "自定义 + 聊天记录 + 修连接",
                        items: [
                         "底部第一个栏目从「星结」改成「消息」，四个栏目只剩三个（发现页先隐藏，以后再做）",
@@ -74,7 +83,7 @@ enum Changelog {
 }
 
 struct ChangelogView: View {
-    @State private var expanded: Set<String> = ["1.6"]
+    @State private var expanded: Set<String> = ["1.7"]
 
     var body: some View {
         List {
@@ -124,6 +133,7 @@ struct ChangelogView: View {
         .background(Color.weChatBackground)
         .navigationTitle("更新日志")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { expanded.insert("1.6") }
+        .onAppear { expanded.insert("1.7") }
     }
 }
+
