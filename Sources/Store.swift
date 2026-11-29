@@ -167,7 +167,7 @@ final class ChatStore: ObservableObject {
             var failed: String?
             var appended = false
 
-            func paint(_ text: String, errorHint: String? = nil) {
+            @MainActor func paint(_ text: String, errorHint: String? = nil) {
                 if appended {
                     self.updateMessage(replyID, in: id, text: text)
                 } else if !text.isEmpty || errorHint != nil {
