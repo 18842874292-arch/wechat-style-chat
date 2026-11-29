@@ -550,7 +550,7 @@ struct SettingsView: View {
                 HStack {
                     Text("关于")
                     Spacer()
-                    Text("星结 1.4")
+                    Text("星结 1.5")
                         .foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.weChatCard)
