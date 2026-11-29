@@ -1,0 +1,464 @@
+//
+//  Store.swift
+//  本地数据仓库：会话、消息、好友、申请、朋友圈、个人资料（保存在 Documents/state.json）
+//
+
+import SwiftUI
+import UIKit
+
+@MainActor
+final class ChatStore: ObservableObject {
+    @Published var me = MeProfile()
+    @Published var friends: [Friend] = []
+    @Published var requests: [FriendRequest] = []
+    @Published var conversations: [Conversation] = []
+    @Published var moments: [Moment] = []
+
+    @Published var typingIDs: Set<UUID> = []
+    @Published var activeConversationID: UUID?
+
+    private var replyTasks: [UUID: Task<Void, Never>] = [:]
+    private let stateURL: URL
+
+    init() {
+        stateURL = MediaStore.docs.appendingPathComponent("state.json")
+        if !load() {
+            seed()
+        }
+    }
+
+    // MARK: 统计
+
+    var totalUnread: Int {
+        conversations.filter { !$0.isMuted }.reduce(0) { $0 + $1.unread }
+    }
+
+    var pendingRequestCount: Int {
+        requests.filter { $0.status == .pending }.count
+    }
+
+    var sortedConversations: [Conversation] {
+        conversations.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.lastTime > rhs.lastTime
+        }
+    }
+
+    var groupConversations: [Conversation] {
+        conversations.filter { $0.isGroup }
+    }
+
+    func conversation(id: UUID) -> Conversation? {
+        conversations.first { $0.id == id }
+    }
+
+    // MARK: 消息
+
+    func sendText(_ text: String, to id: UUID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        append(Message(kind: .text, text: trimmed, sender: .me), to: id)
+        scheduleReply(for: id, kind: .text)
+    }
+
+    func sendImage(_ image: UIImage, to id: UUID) {
+        let fileName = MediaStore.save(image)
+        append(Message(kind: .image, media: fileName, sender: .me), to: id)
+        scheduleReply(for: id, kind: .image)
+    }
+
+    func sendVoice(url: URL, duration: Double, to id: UUID) {
+        let fileName = MediaStore.saveAudio(from: url)
+        append(Message(kind: .voice, media: fileName, duration: duration, sender: .me), to: id)
+        scheduleReply(for: id, kind: .voice)
+    }
+
+    func append(_ message: Message, to id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].messages.append(message)
+        if message.sender == .other, activeConversationID != id, !conversations[index].isMuted {
+            conversations[index].unread += 1
+        }
+        save()
+    }
+
+    private func scheduleReply(for id: UUID, kind: MessageKind) {
+        replyTasks[id]?.cancel()
+        guard let index = conversations.firstIndex(where: { $0.id == id }),
+              !conversations[index].isGroup else { return }
+
+        typingIDs.insert(id)
+        replyTasks[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.typingIDs.remove(id)
+            guard self.conversations.contains(where: { $0.id == id }) else { return }
+
+            let reply: String
+            switch kind {
+            case .image:
+                reply = ["好看！", "这照片拍得不错", "在哪拍的？"][Int.random(in: 0..<3)]
+            case .voice:
+                reply = ["听到了哈哈", "声音还挺清楚"]
+            default:
+                reply = Self.replies.randomElement() ?? "收到"
+            }
+            self.append(Message(kind: .text, text: reply, sender: .other), to: id)
+        }
+    }
+
+    private static let replies = [
+        "收到，我看看",
+        "哈哈哈可以",
+        "稍等我一下，马上回复你",
+        "这个想法不错，回头细聊",
+        "OK，没问题",
+        "在忙，晚点说～",
+        "嗯嗯，你说得对",
+        "好，那就这样定了 👍"
+    ]
+
+    func markRead(_ id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }),
+              conversations[index].unread != 0 else { return }
+        conversations[index].unread = 0
+        save()
+    }
+
+    func togglePin(_ id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].isPinned.toggle()
+        save()
+    }
+
+    func toggleMute(_ id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].isMuted.toggle()
+        save()
+    }
+
+    func clearMessages(_ id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].messages.removeAll()
+        conversations[index].unread = 0
+        save()
+    }
+
+    func deleteConversation(_ id: UUID) {
+        replyTasks[id]?.cancel()
+        replyTasks[id] = nil
+        typingIDs.remove(id)
+        conversations.removeAll { $0.id == id }
+        save()
+    }
+
+    func deleteMessage(_ id: UUID, in conversationID: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
+        conversations[index].messages.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: 好友
+
+    func conversationID(for friend: Friend) -> UUID {
+        if let existing = conversations.first(where: { !$0.isGroup && $0.friendWeChatID == friend.wechatID }) {
+            return existing.id
+        }
+        var conversation = Conversation(title: friend.name,
+                                        avatarIndex: friend.avatarIndex,
+                                        friendWeChatID: friend.wechatID)
+        conversation.messages = [
+            Message(kind: .system,
+                    text: "你们已经是好友了，开始聊天吧",
+                    sender: .system,
+                    time: Date())
+        ]
+        conversations.append(conversation)
+        save()
+        return conversation.id
+    }
+
+    func searchCandidates(_ keyword: String) -> [FriendCandidate] {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return [] }
+        return Self.candidatePool.filter { candidate in
+            guard !friends.contains(where: { $0.wechatID == candidate.wechatID }) else { return false }
+            return candidate.name.lowercased().contains(trimmed)
+                || candidate.wechatID.lowercased().contains(trimmed)
+                || candidate.phone.contains(trimmed)
+        }
+    }
+
+    func requestFriend(_ candidate: FriendCandidate) {
+        guard !friends.contains(where: { $0.wechatID == candidate.wechatID }) else { return }
+        guard !requests.contains(where: { $0.wechatID == candidate.wechatID && $0.status == .pending }) else { return }
+
+        requests.insert(FriendRequest(name: candidate.name,
+                                      wechatID: candidate.wechatID,
+                                      avatarIndex: candidate.avatarIndex,
+                                      message: "我是\(candidate.name)",
+                                      time: Date(),
+                                      status: .pending),
+                        at: 0)
+        save()
+
+        // 演示：5 秒后模拟对方通过你的好友申请
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self else { return }
+            if let request = self.requests.first(where: { $0.wechatID == candidate.wechatID && $0.status == .pending }) {
+                self.accept(request)
+            }
+        }
+    }
+
+    func accept(_ request: FriendRequest) {
+        guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
+        requests[index].status = .accepted
+
+        guard !friends.contains(where: { $0.wechatID == request.wechatID }) else {
+            save()
+            return
+        }
+
+        let friend = Friend(name: request.name,
+                            wechatID: request.wechatID,
+                            phone: "",
+                            avatarIndex: request.avatarIndex,
+                            region: "辽宁 大连")
+        friends.append(friend)
+
+        var conversation = Conversation(title: friend.name,
+                                        avatarIndex: friend.avatarIndex,
+                                        friendWeChatID: friend.wechatID)
+        conversation.messages = [
+            Message(kind: .system,
+                    text: "我通过了你的朋友验证请求，现在我们可以开始聊天了",
+                    sender: .system,
+                    time: Date())
+        ]
+        conversations.append(conversation)
+        save()
+
+        // 对方先打招呼
+        let id = conversation.id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self else { return }
+            self.typingIDs.insert(id)
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            self.typingIDs.remove(id)
+            guard self.conversations.contains(where: { $0.id == id }) else { return }
+            self.append(Message(kind: .text, text: "嗨，很高兴认识你～", sender: .other), to: id)
+        }
+    }
+
+    func reject(_ request: FriendRequest) {
+        guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
+        requests[index].status = .rejected
+        save()
+    }
+
+    func deleteFriend(_ friend: Friend) {
+        friends.removeAll { $0.id == friend.id }
+        for conversation in conversations where !conversation.isGroup && conversation.friendWeChatID == friend.wechatID {
+            replyTasks[conversation.id]?.cancel()
+            typingIDs.remove(conversation.id)
+        }
+        conversations.removeAll { !$0.isGroup && $0.friendWeChatID == friend.wechatID }
+        save()
+    }
+
+    func updateProfile(name: String, signature: String) {
+        me.name = name
+        me.signature = signature
+        save()
+    }
+
+    // MARK: 朋友圈
+
+    func postMoment(text: String, image: UIImage?) {
+        var media = ""
+        if let image {
+            media = MediaStore.save(image)
+        }
+        let moment = Moment(author: me.name,
+                            avatarIndex: me.avatarIndex,
+                            text: text,
+                            media: media,
+                            time: Date())
+        moments.insert(moment, at: 0)
+        save()
+    }
+
+    func toggleLike(_ moment: Moment) {
+        guard let index = moments.firstIndex(where: { $0.id == moment.id }) else { return }
+        moments[index].likedByMe.toggle()
+        moments[index].likes += moments[index].likedByMe ? 1 : -1
+        if moments[index].likes < 0 { moments[index].likes = 0 }
+        save()
+    }
+
+    // MARK: 设置
+
+    func clearAllChats() {
+        for task in replyTasks.values { task.cancel() }
+        replyTasks.removeAll()
+        typingIDs.removeAll()
+        conversations.removeAll()
+        save()
+    }
+
+    func resetDemoData() {
+        friends = []
+        requests = []
+        conversations = []
+        moments = []
+        me = MeProfile()
+        seed()
+    }
+
+    // MARK: 持久化
+
+    private struct Snapshot: Codable {
+        var me: MeProfile
+        var friends: [Friend]
+        var requests: [FriendRequest]
+        var conversations: [Conversation]
+        var moments: [Moment]
+    }
+
+    @discardableResult
+    private func load() -> Bool {
+        guard let data = try? Data(contentsOf: stateURL) else { return false }
+        guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return false }
+        me = snapshot.me
+        friends = snapshot.friends
+        requests = snapshot.requests
+        conversations = snapshot.conversations
+        moments = snapshot.moments
+        return true
+    }
+
+    private func save() {
+        let snapshot = Snapshot(me: me,
+                                friends: friends,
+                                requests: requests,
+                                conversations: conversations,
+                                moments: moments)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? data.write(to: stateURL, options: .atomic)
+    }
+
+    // MARK: 初始数据
+
+    private static let candidatePool: [FriendCandidate] = [
+        FriendCandidate(name: "张伟", wechatID: "zhangwei_88", phone: "13812340001", avatarIndex: 5),
+        FriendCandidate(name: "李雷", wechatID: "lilei_1999", phone: "13812340002", avatarIndex: 1),
+        FriendCandidate(name: "韩梅梅", wechatID: "hanmeimei_00", phone: "13812340003", avatarIndex: 3),
+        FriendCandidate(name: "Anna", wechatID: "anna_hello", phone: "13812340004", avatarIndex: 4),
+        FriendCandidate(name: "王强", wechatID: "wangqiang_77", phone: "13812340005", avatarIndex: 0),
+        FriendCandidate(name: "小明", wechatID: "xiaoming_2024", phone: "13812340006", avatarIndex: 2)
+    ]
+
+    private func seed() {
+        let now = Date()
+
+        func text(_ content: String, _ sender: MessageSender, _ minutesAgo: Double) -> Message {
+            Message(kind: .text,
+                    text: content,
+                    sender: sender,
+                    time: now.addingTimeInterval(-minutesAgo * 60))
+        }
+
+        friends = [
+            Friend(name: "小雅", wechatID: "xiaoya_0512", phone: "138****6688", avatarIndex: 0),
+            Friend(name: "妈妈", wechatID: "mama_1980", phone: "139****2321", avatarIndex: 2),
+            Friend(name: "陈工", wechatID: "chengong_dev", phone: "137****9012", avatarIndex: 1),
+            Friend(name: "李雷", wechatID: "lilei_1999", phone: "136****7788", avatarIndex: 4)
+        ]
+
+        requests = [
+            FriendRequest(name: "张伟",
+                          wechatID: "zhangwei_88",
+                          avatarIndex: 5,
+                          message: "我是张伟，通过一下",
+                          time: now.addingTimeInterval(-3600),
+                          status: .pending),
+            FriendRequest(name: "Anna",
+                          wechatID: "anna_hello",
+                          avatarIndex: 3,
+                          message: "你好，我是 Anna，上次活动见过",
+                          time: now.addingTimeInterval(-7200),
+                          status: .pending)
+        ]
+
+        let demoImageName = MediaStore.makeDemoImage()
+
+        var groupChat = Conversation(title: "产品设计群", avatarIndex: 1, isGroup: true)
+        groupChat.isPinned = true
+        groupChat.unread = 2
+        groupChat.messages = [
+            text("周会改到明早十点，记得把原型带上", .other, 620),
+            text("好的，我今晚整理完发群里", .me, 600),
+            text("设计稿我看过了，首页那块留白再大一点会更好看", .other, 58),
+            text("收到，明天调整一版", .me, 42),
+            text("辛苦啦 🙏", .other, 30)
+        ]
+
+        var yaya = Conversation(title: "小雅", avatarIndex: 0, friendWeChatID: "xiaoya_0512")
+        yaya.unread = 1
+        yaya.messages = [
+            text("在干嘛呢", .other, 240),
+            text("刚下班，在地铁上", .me, 232),
+            Message(kind: .image,
+                    media: demoImageName,
+                    sender: .other,
+                    time: now.addingTimeInterval(-60 * 60)),
+            text("周末一起去看展吗，798 那边有个新展，听说布展挺用心的", .other, 20),
+            text("下午两点吧，我提前买票", .other, 6)
+        ]
+
+        var mama = Conversation(title: "妈妈", avatarIndex: 2, friendWeChatID: "mama_1980")
+        mama.messages = [
+            text("吃饭了没有", .other, 180),
+            text("吃了，今天加班到八点", .me, 170),
+            text("别老熬夜，早点睡", .other, 165)
+        ]
+
+        var cheng = Conversation(title: "陈工", avatarIndex: 1, friendWeChatID: "chengong_dev")
+        cheng.isMuted = true
+        cheng.messages = [
+            text("接口文档更新了，你拉一下最新分支", .other, 300),
+            text("好，我看完给你回", .me, 280)
+        ]
+
+        var fileHelper = Conversation(title: "文件传输助手", avatarIndex: 4)
+        fileHelper.messages = [
+            text("项目排期_v3.xlsx", .me, 1440)
+        ]
+
+        conversations = [groupChat, yaya, mama, cheng, fileHelper]
+
+        moments = [
+            Moment(author: "小雅",
+                   avatarIndex: 0,
+                   text: "周末的展真的很值得去，推荐给大家～",
+                   media: demoImageName,
+                   time: now.addingTimeInterval(-3600),
+                   likes: 12),
+            Moment(author: "陈工",
+                   avatarIndex: 1,
+                   text: "终于把线上那个内存泄漏修了，睡个好觉。",
+                   time: now.addingTimeInterval(-7200),
+                   likes: 8),
+            Moment(author: "妈妈",
+                   avatarIndex: 2,
+                   text: "今天包了饺子，孩子不在家，冻了一冰箱。",
+                   time: now.addingTimeInterval(-86400),
+                   likes: 21)
+        ]
+
+        save()
+    }
+}
