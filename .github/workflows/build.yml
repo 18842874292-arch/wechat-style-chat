@@ -7,7 +7,12 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # 1.8：macOS 公共队列堵的时候 queued 会被掐，三种机型同时排，谁先排到谁出包
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15, macos-14]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
 
     steps:
@@ -46,6 +51,6 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: WeChatStyleChat-unsigned-ipa
+          name: WeChatStyleChat-unsigned-ipa-${{ matrix.runner }}
           path: WeChatStyleChat-unsigned.ipa
           if-no-files-found: error
