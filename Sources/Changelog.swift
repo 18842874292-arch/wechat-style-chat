@@ -15,6 +15,13 @@ struct ChangelogEntry: Identifiable {
 
 enum Changelog {
     static let entries: [ChangelogEntry] = [
+        ChangelogEntry(version: "1.8", date: "2026-11-30", title: "分段气泡 + 局域网自动找",
+                       items: [
+                        "小鱼回话自动拆成多条气泡：换行必断、段内按句断，一条一条按说话节奏蹦出来，接近 QQ 的分段发送",
+                        "过滤掉「🤔 思考」过程文字，气泡里只留小鱼真正说出口的话",
+                        "AI 伴侣页新增「自动搜索局域网内的小鱼」：换 WiFi / 改连热点后一键重找服务器地址，不用手抄 IP",
+                        "修好对方气泡的小尖：小尖和气泡改成一笔连续轮廓，不再脱开成一条小杠"
+                       ]),
         ChangelogEntry(version: "1.7", date: "2026-11-30", title: "搜索栏目（内置浏览器）",
                        items: [
                         "底部四个栏目变成：消息 / 通讯录 / 搜索 / 我，原来的发现位换成搜索",
@@ -133,7 +140,7 @@ struct ChangelogView: View {
         .background(Color.weChatBackground)
         .navigationTitle("更新日志")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { expanded.insert("1.7") }
+        .onAppear { expanded.insert("1.8") }
     }
 }
 

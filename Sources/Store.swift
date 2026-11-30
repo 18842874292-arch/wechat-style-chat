@@ -160,27 +160,33 @@ final class ChatStore: ObservableObject {
         aiTasks[id]?.cancel()
         typingIDs.insert(id)
 
-        let replyID = UUID()
-        let reply = Message(id: replyID, kind: .text, text: "", sender: .other)
         aiTasks[id] = Task { [weak self] in
             guard let self else { return }
-            var buffer = ""
+            // 1.8：小鱼的一段话 = 一个气泡。流式增量先喂给"正在打"的气泡，
+            // 收到 segment（一段完结）就定格，剩下的分段按说话节奏逐条补发。
+            var streamingID: UUID?
+            var pending: [String] = []
             var failed: String?
-            var appended = false
+            var receivedAny = false
 
-            @MainActor func paint(_ text: String, errorHint: String? = nil) {
-                if appended {
-                    self.updateMessage(replyID, in: id, text: text)
-                } else if !text.isEmpty || errorHint != nil {
-                    if let ci = self.conversations.firstIndex(where: { $0.id == id }) {
-                        self.conversations[ci].messages.append(reply)
-                        appended = true
-                    }
-                    if let errorHint {
-                        self.updateMessage(replyID, in: id, text: errorHint)
-                    } else {
-                        self.updateMessage(replyID, in: id, text: text)
-                    }
+            @MainActor func appendBubble(_ text: String) -> UUID {
+                let message = Message(kind: .text, text: text, sender: .other)
+                if let ci = self.conversations.firstIndex(where: { $0.id == id }) {
+                    self.conversations[ci].messages.append(message)
+                }
+                return message.id
+            }
+
+            @MainActor func pumpPending() async {
+                while !pending.isEmpty {
+                    let next = pending.removeFirst()
+                    self.typingIDs.insert(id)
+                    let delay = min(2.4, max(0.7, Double(next.count) * 0.04))
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    self.typingIDs.remove(id)
+                    if Task.isCancelled { return }
+                    _ = appendBubble(next)
+                    self.save()
                 }
             }
 
@@ -189,12 +195,30 @@ final class ChatStore: ObservableObject {
                     if Task.isCancelled { break }
                     switch event {
                     case .delta(let chunk):
-                        buffer += chunk
-                    case .replace(let full):
-                        buffer = full
+                        self.typingIDs.remove(id)
+                        receivedAny = true
+                        if let sid = streamingID {
+                            if let ci = self.conversations.firstIndex(where: { $0.id == id }),
+                               let mi = self.conversations[ci].messages.firstIndex(where: { $0.id == sid }) {
+                                self.conversations[ci].messages[mi].text += chunk
+                            }
+                        } else {
+                            streamingID = appendBubble(chunk)
+                        }
+                    case .segment(let full):
+                        self.typingIDs.remove(id)
+                        receivedAny = true
+                        let pieces = Self.splitReply(full)
+                        if let sid = streamingID {
+                            self.updateMessage(sid, in: id, text: pieces.first ?? full)
+                            streamingID = nil
+                            pending.append(contentsOf: pieces.dropFirst())
+                        } else if let first = pieces.first {
+                            _ = appendBubble(first)
+                            pending.append(contentsOf: pieces.dropFirst())
+                        }
+                        await pumpPending()
                     }
-                    self.typingIDs.remove(id)
-                    paint(buffer)
                 }
             } catch {
                 failed = error.localizedDescription
@@ -202,11 +226,21 @@ final class ChatStore: ObservableObject {
 
             if Task.isCancelled { return }
 
+            await pumpPending()
+
             if let failed {
-                let shown = buffer.isEmpty ? "（连不上 AstrBot）\(failed)" : buffer + "\n\n［连接中断：\(failed)］"
-                paint(shown, errorHint: shown)
-            } else if buffer.isEmpty {
-                paint("（小鱼这次没说出话来）", errorHint: "（小鱼这次没说出话来）")
+                if let sid = streamingID {
+                    if let ci = self.conversations.firstIndex(where: { $0.id == id }),
+                       let mi = self.conversations[ci].messages.firstIndex(where: { $0.id == sid }) {
+                        let old = self.conversations[ci].messages[mi].text
+                        self.conversations[ci].messages[mi].text =
+                            old.isEmpty ? "（连不上 AstrBot）\(failed)" : old + "\n\n［连接中断：\(failed)］"
+                    }
+                } else {
+                    _ = appendBubble("（连不上 AstrBot）\(failed)")
+                }
+            } else if !receivedAny {
+                _ = appendBubble("（小鱼这次没说出话来）")
             }
 
             self.typingIDs.remove(id)
@@ -217,6 +251,44 @@ final class ChatStore: ObservableObject {
             }
             self.save()
         }
+    }
+
+    /// 把小鱼的一整段回复拆成多条气泡：换行必断；段内按句末标点断，
+    /// 太碎的句子会黏回上一条，避免一个字一个泡。
+    static func splitReply(_ raw: String) -> [String] {
+        let paragraphs = raw
+            .components(separatedBy: "\n\n")
+            .flatMap { $0.components(separatedBy: "\n") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        var pieces: [String] = []
+        for para in paragraphs {
+            var sentences: [String] = []
+            var current = ""
+            for ch in para {
+                current.append(ch)
+                if "。！？…；~".contains(ch) {
+                    sentences.append(current)
+                    current = ""
+                }
+            }
+            if !current.isEmpty { sentences.append(current) }
+            if sentences.isEmpty { sentences = [para] }
+
+            var merged: [String] = []
+            for sentence in sentences {
+                if let last = merged.last, last.count < 14 || sentence.count < 6 {
+                    merged[merged.count - 1] = last + sentence
+                } else {
+                    merged.append(sentence)
+                }
+            }
+            pieces.append(contentsOf: merged)
+        }
+
+        if pieces.isEmpty { pieces = [raw] }
+        return pieces
     }
 
     func updateMessage(_ messageID: UUID, in conversationID: UUID, text: String) {

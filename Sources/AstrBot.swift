@@ -15,8 +15,10 @@ struct AIConfig: Codable, Equatable {
 }
 
 enum AIStreamEvent {
+    /// 流式增量：当前这一段话新蹦出来的字
     case delta(String)
-    case replace(String)
+    /// 一段话完结：服务器把这一段的完整文本发来了（下一段会重新开始）
+    case segment(String)
 }
 
 enum AIClientError: LocalizedError {
@@ -185,6 +187,9 @@ final class AstrBotService: ObservableObject {
                             throw AIClientError.http(http.statusCode, detail)
                         }
 
+                        var chainBuffer = ""
+                        var skippingThinking = false
+
                         for try await line in bytes.lines {
                             guard line.hasPrefix("data:") else { continue }
                             let raw = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
@@ -196,14 +201,38 @@ final class AstrBotService: ObservableObject {
                             guard let type = object["type"] as? String else { continue }
 
                             switch type {
-                            case "plain", "complete":
-                                if let text = object["data"] as? String, !text.isEmpty {
-                                    if type == "complete" {
-                                        continuation.yield(.replace(text))
-                                    } else {
+                            case "plain":
+                                let text = object["data"] as? String ?? ""
+                                guard !text.isEmpty else { continue }
+                                let isStreaming = (object["streaming"] as? Bool) ?? false
+                                if isStreaming {
+                                    chainBuffer += text
+                                    if !skippingThinking,
+                                       chainBuffer.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("🤔 思考:") {
+                                        skippingThinking = true
+                                    }
+                                    if !skippingThinking {
                                         continuation.yield(.delta(text))
                                     }
+                                } else {
+                                    // 非流式整段 plain：本身就是一段话
+                                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("🤔 思考:") {
+                                        continuation.yield(.segment(text))
+                                    }
+                                    chainBuffer = ""
+                                    skippingThinking = false
                                 }
+                            case "complete":
+                                // 一段话完结。服务器开「分段回复」时每条各有一个 complete，
+                                // 原样往上抛，Store 会把每段变成独立气泡。
+                                let text = object["data"] as? String ?? ""
+                                let whole = text.isEmpty ? chainBuffer : text
+                                let head = whole.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !skippingThinking, !head.isEmpty, !head.hasPrefix("🤔 思考:") {
+                                    continuation.yield(.segment(whole))
+                                }
+                                chainBuffer = ""
+                                skippingThinking = false
                             case "error":
                                 let message = (object["data"] as? String) ?? "AI 那边出错了"
                                 throw AIClientError.http(500, message)
@@ -233,5 +262,89 @@ final class AstrBotService: ObservableObject {
 
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    // MARK: - 局域网自动发现（1.8）
+
+    /// 换了 WiFi / 换了热点不用手动改 IP：扫一遍本机同网段，
+    /// 谁在 6185 上应答 AstrBot 的会话接口，就把谁的地址填进去。
+    func discoverServer() async -> String? {
+        guard let own = Self.localIPv4(),
+              let ownLast = Int(own.split(separator: ".").last ?? "") else { return nil }
+        let prefix = own.split(separator: ".").dropLast().joined(separator: ".")
+        let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.timeoutIntervalForRequest = 0.6
+        sessionConfig.timeoutIntervalForResource = 8
+        sessionConfig.waitsForConnectivity = false
+        let session = URLSession(configuration: sessionConfig)
+        defer { session.invalidateAndCancel() }
+
+        var confirmed: String?
+        var suspected: String?
+        var remaining = Array((1...254).filter { $0 != ownLast })
+
+        while !remaining.isEmpty, confirmed == nil {
+            let batch = Array(remaining.prefix(64))
+            remaining.removeFirst(batch.count)
+
+            await withTaskGroup(of: (Int, Int?).self) { group in
+                for last in batch {
+                    group.addTask {
+                        guard let url = URL(string: "http://\(prefix).\(last):6185/api/v1/chat/sessions") else {
+                            return (last, nil)
+                        }
+                        var request = URLRequest(url: url)
+                        request.httpMethod = "GET"
+                        request.timeoutInterval = 0.6
+                        if !key.isEmpty {
+                            request.setValue(key, forHTTPHeaderField: "X-API-Key")
+                        }
+                        do {
+                            let (_, response) = try await session.data(for: request)
+                            return (last, (response as? HTTPURLResponse)?.statusCode ?? 0)
+                        } catch {
+                            return (last, nil)
+                        }
+                    }
+                }
+                for await (last, code) in group {
+                    guard let code else { continue }
+                    let found = "http://\(prefix).\(last):6185"
+                    if code == 200 {
+                        if confirmed == nil { confirmed = found }
+                    } else if (code == 401 || code == 403) && suspected == nil {
+                        suspected = found
+                    }
+                }
+            }
+        }
+
+        return confirmed ?? suspected
+    }
+
+    /// 取本机局域网 IPv4（WiFi 优先，热点/蜂窝兜底）
+    static func localIPv4() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        var fallback: String?
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let flags = Int32(ptr.pointee.ifa_flags)
+            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0,
+                  let sa = ptr.pointee.ifa_addr,
+                  sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(sa, socklen_t(sa.pointee.sa_len),
+                              &host, socklen_t(NI_MAXHOST), nil, socklen_t(0),
+                              NI_NUMERICHOST) == 0 else { continue }
+            let ip = String(cString: host)
+            let name = String(cString: ptr.pointee.ifa_name)
+            if name == "en0" || name == "en1" { return ip }
+            if fallback == nil { fallback = ip }
+        }
+        return fallback
     }
 }

@@ -131,28 +131,59 @@ struct BubbleShape: Shape {
                               width: max(rect.width - tailWidth, 1), height: rect.height)
         }
 
-        var path = Path(roundedRect: bodyRect, cornerRadius: corner, style: .continuous)
+        let r = min(corner, min(bodyRect.width, bodyRect.height) / 2)
 
-        let tailTop = max(bodyRect.minY + 8, bodyRect.maxY - 24)
-        var tail = Path()
+        // 小尖的竖直活动范围限制在左右两条边的直线段内，矮气泡自动缩小/收起小尖
+        let bandTop = bodyRect.minY + r
+        let bandBottom = bodyRect.maxY - r
+        let tailH = min(CGFloat(11), max(0, bandBottom - bandTop))
+        guard tailH > 4 else {
+            return Path(roundedRect: rect, cornerRadius: corner, style: .continuous)
+        }
+        let tailTop = min(max(bodyRect.maxY - 24, bandTop), bandBottom - tailH)
+        let k = tailH / 11
+
+        // 1.8：小尖不再是一条独立贴上去的小路径，而是和圆角矩形共用一条连续轮廓，
+        // 一笔画完，填充时天然一体，不会再出现小尖和气泡之间脱开的细缝/黑杠。
+        var path = Path()
+        path.move(to: CGPoint(x: bodyRect.minX + r, y: bodyRect.minY))
+        path.addLine(to: CGPoint(x: bodyRect.maxX - r, y: bodyRect.minY))
+        path.addQuadCurve(to: CGPoint(x: bodyRect.maxX, y: bodyRect.minY + r),
+                          control: CGPoint(x: bodyRect.maxX, y: bodyRect.minY))
 
         if isMine {
-            let x = bodyRect.maxX
-            tail.move(to: CGPoint(x: x - 1, y: tailTop))
-            tail.addQuadCurve(to: CGPoint(x: rect.maxX, y: tailTop + 5.5),
-                              control: CGPoint(x: x + 4, y: tailTop + 1.5))
-            tail.addQuadCurve(to: CGPoint(x: x - 1, y: tailTop + 11),
-                              control: CGPoint(x: x + 2.5, y: tailTop + 8))
+            // 右边往下走，中途伸出小尖
+            path.addLine(to: CGPoint(x: bodyRect.maxX, y: tailTop))
+            path.addQuadCurve(to: CGPoint(x: rect.maxX, y: tailTop + 5.5 * k),
+                              control: CGPoint(x: bodyRect.maxX + 4, y: tailTop + 1.5 * k))
+            path.addQuadCurve(to: CGPoint(x: bodyRect.maxX, y: tailTop + tailH),
+                              control: CGPoint(x: bodyRect.maxX + 2.5, y: tailTop + 8 * k))
+            path.addLine(to: CGPoint(x: bodyRect.maxX, y: bodyRect.maxY - r))
         } else {
-            let x = bodyRect.minX
-            tail.move(to: CGPoint(x: x + 1, y: tailTop))
-            tail.addQuadCurve(to: CGPoint(x: rect.minX, y: tailTop + 5.5),
-                              control: CGPoint(x: x - 4, y: tailTop + 1.5))
-            tail.addQuadCurve(to: CGPoint(x: x + 1, y: tailTop + 11),
-                              control: CGPoint(x: x - 2.5, y: tailTop + 8))
+            path.addLine(to: CGPoint(x: bodyRect.maxX, y: bodyRect.maxY - r))
         }
 
-        path.addPath(tail)
+        path.addQuadCurve(to: CGPoint(x: bodyRect.maxX - r, y: bodyRect.maxY),
+                          control: CGPoint(x: bodyRect.maxX, y: bodyRect.maxY))
+        path.addLine(to: CGPoint(x: bodyRect.minX + r, y: bodyRect.maxY))
+        path.addQuadCurve(to: CGPoint(x: bodyRect.minX, y: bodyRect.maxY - r),
+                          control: CGPoint(x: bodyRect.minX, y: bodyRect.maxY))
+
+        if isMine {
+            path.addLine(to: CGPoint(x: bodyRect.minX, y: bodyRect.minY + r))
+        } else {
+            // 左边往上走，中途伸出小尖
+            path.addLine(to: CGPoint(x: bodyRect.minX, y: tailTop + tailH))
+            path.addQuadCurve(to: CGPoint(x: rect.minX, y: tailTop + 5.5 * k),
+                              control: CGPoint(x: bodyRect.minX - 2.5, y: tailTop + 8 * k))
+            path.addQuadCurve(to: CGPoint(x: bodyRect.minX, y: tailTop),
+                              control: CGPoint(x: bodyRect.minX - 4, y: tailTop + 1.5 * k))
+            path.addLine(to: CGPoint(x: bodyRect.minX, y: bodyRect.minY + r))
+        }
+
+        path.addQuadCurve(to: CGPoint(x: bodyRect.minX + r, y: bodyRect.minY),
+                          control: CGPoint(x: bodyRect.minX, y: bodyRect.minY))
+        path.closeSubpath()
         return path
     }
 }

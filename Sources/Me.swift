@@ -497,6 +497,8 @@ struct AIBuddySettingsView: View {
 
     @State private var testing = false
     @State private var testResult = ""
+    @State private var scanning = false
+    @State private var scanResult = ""
 
     var body: some View {
         List {
@@ -546,8 +548,25 @@ struct AIBuddySettingsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(testResult.contains("成功") ? Color.weChatGreen : .red)
                 }
+
+                Button {
+                    runScan()
+                } label: {
+                    HStack {
+                        Text(scanning ? "正在逐个敲门找小鱼…" : "自动搜索局域网内的小鱼")
+                        Spacer()
+                        if scanning { ProgressView() }
+                    }
+                }
+                .disabled(scanning || testing)
+
+                if !scanResult.isEmpty {
+                    Text(scanResult)
+                        .font(.system(size: 13))
+                        .foregroundStyle(scanResult.hasPrefix("找到") ? Color.weChatGreen : .red)
+                }
             } footer: {
-                Text("测试只是请求会话列表，不会真的让小鱼说话，不花 token。1.6 已把路径从 /api/v1/openapi/chat 改成 /api/v1/chat，两版都能自动兼容。")
+                Text("测试只是请求会话列表，不会真的让小鱼说话，不花 token。换了 WiFi 或改连热点后地址会变，点「自动搜索」会扫一遍同网段 6185 端口，把找到的地址填进服务器地址栏。")
             }
 
             Section {
@@ -599,6 +618,20 @@ struct AIBuddySettingsView: View {
         Task {
             testResult = await ai.testConnection()
             testing = false
+        }
+    }
+
+    private func runScan() {
+        scanning = true
+        scanResult = ""
+        Task {
+            if let found = await ai.discoverServer() {
+                ai.config.baseURL = found
+                scanResult = "找到小鱼：\(found)，已填进服务器地址，再点「测试连接」确认一下"
+            } else {
+                scanResult = "没找到：确认 iPhone 和安卓手机连的同一个 WiFi（或 iPhone 连手机热点），且 AstrBot 正在跑"
+            }
+            scanning = false
         }
     }
 }
