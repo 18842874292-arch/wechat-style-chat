@@ -326,8 +326,8 @@ struct PostMomentView: View {
                 }
             }
             .sheet(isPresented: $showPhotoPicker) {
-                PhotoPickerView { images in
-                    image = images.first
+                PhotoPickerView { payloads in
+                    image = payloads.first.flatMap { UIImage(data: $0) }
                     showPhotoPicker = false
                 }
             }

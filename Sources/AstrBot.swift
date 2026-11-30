@@ -19,6 +19,8 @@ enum AIStreamEvent {
     case delta(String)
     /// 一段话完结：服务器把这一段的完整文本发来了（下一段会重新开始）
     case segment(String)
+    /// 小鱼发来一张图（表情包/图片回复）：这是服务器上的文件名，要再去下载
+    case image(String)
 }
 
 enum AIClientError: LocalizedError {
@@ -32,7 +34,7 @@ enum AIClientError: LocalizedError {
         case .badAddress:
             return "服务器地址填错了，要像 http://192.168.1.38:6185 这样"
         case .unauthorized:
-            return "API Key 不对或没有 chat 权限"
+            return "API Key 不对或权限不够（聊天要 chat，收图要 file）"
         case let .http(code, body):
             return "服务器返回 \(code)：\(body)"
         case .notConfigured:
@@ -233,6 +235,14 @@ final class AstrBotService: ObservableObject {
                                 }
                                 chainBuffer = ""
                                 skippingThinking = false
+                            case "image":
+                                // 表情包/图片：data 形如 "[IMAGE]xxx.png"，可能带路径或网址，只留文件名
+                                let raw = object["data"] as? String ?? ""
+                                let stripped = raw.replacingOccurrences(of: "[IMAGE]", with: "")
+                                let name = stripped.split(separator: "/").last.map(String.init) ?? stripped
+                                if !name.isEmpty {
+                                    continuation.yield(.image(name))
+                                }
                             case "error":
                                 let message = (object["data"] as? String) ?? "AI 那边出错了"
                                 throw AIClientError.http(500, message)
@@ -262,6 +272,36 @@ final class AstrBotService: ObservableObject {
 
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    // MARK: - 下载图片 / 表情包（1.8）
+
+    /// 按文件名从服务器把图片字节拿回来（Key 需要有 file 权限）
+    func fetchFile(named filename: String) async throws -> Data {
+        let encoded = filename.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? filename
+        let paths = ["api/v1/files/content?filename=\(encoded)",
+                     "api/v1/openapi/files/content?filename=\(encoded)"]
+        var lastError: Error = AIClientError.badAddress
+
+        for path in paths {
+            guard var request = authorizedRequest(path: path) else {
+                throw AIClientError.badAddress
+            }
+            request.httpMethod = "GET"
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 { return data }
+            if code == 404 {
+                lastError = AIClientError.http(404, "服务器上没有这个取图接口：\(path)")
+                continue
+            }
+            if code == 401 || code == 403 {
+                throw AIClientError.unauthorized
+            }
+            throw AIClientError.http(code, String(data: data.prefix(200), encoding: .utf8) ?? "")
+        }
+        throw lastError
     }
 
     // MARK: - 局域网自动发现（1.8）

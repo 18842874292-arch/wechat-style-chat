@@ -160,9 +160,9 @@ struct ChatDetailView: View {
             audio.stop()
         }
         .sheet(isPresented: $showPhotoPicker) {
-            PhotoPickerView { images in
-                for image in images {
-                    store.sendImage(image, to: conversationID)
+            PhotoPickerView { payloads in
+                for data in payloads {
+                    store.sendImageData(data, to: conversationID)
                 }
                 showPhotoPicker = false
             }

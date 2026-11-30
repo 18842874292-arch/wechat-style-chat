@@ -26,9 +26,27 @@ enum MediaStore {
     @discardableResult
     static func save(_ image: UIImage) -> String {
         let name = UUID().uuidString + ".jpg"
-        if let data = image.jpegData(compressionQuality: 0.82) {
+        if let data = image.jpegData(compressionQuality: 0.92) {
             try? data.write(to: mediaDir.appendingPathComponent(name), options: .atomic)
         }
+        return name
+    }
+
+    /// 原样保存字节，不做二次压缩（相册原图 / 服务器下载的表情包走这里，画质无损）
+    @discardableResult
+    static func saveData(_ data: Data) -> String {
+        let ext: String
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            ext = "png"
+        } else if data.count > 12, String(data: data.prefix(12).suffix(8), encoding: .ascii)?.contains("ftyp") == true {
+            ext = "heic"
+        } else if data.starts(with: [0x47, 0x49, 0x46]) {
+            ext = "gif"
+        } else {
+            ext = "jpg"
+        }
+        let name = UUID().uuidString + "." + ext
+        try? data.write(to: mediaDir.appendingPathComponent(name), options: .atomic)
         return name
     }
 
@@ -172,8 +190,9 @@ final class PhotoLibraryService: ObservableObject {
         }
     }
 
-    func fullImage(from asset: PHAsset) async -> UIImage? {
-        let data: Data? = await withCheckedContinuation { continuation in
+    /// 取相册原图的原始字节（不转码，保住画质）
+    func fullImageData(from asset: PHAsset) async -> Data? {
+        await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = true
             options.deliveryMode = .highQualityFormat
@@ -182,7 +201,10 @@ final class PhotoLibraryService: ObservableObject {
                 continuation.resume(returning: data)
             }
         }
-        guard let data else { return nil }
+    }
+
+    func fullImage(from asset: PHAsset) async -> UIImage? {
+        guard let data = await fullImageData(from: asset) else { return nil }
         return UIImage(data: data)
     }
 }
@@ -356,9 +378,13 @@ struct ImageViewer: View {
             Color.black.ignoresSafeArea()
 
             if let image {
+                // 小图不放大：表情包本来就只有几百像素，硬拉到全屏会糊成一团
+                let screenScale = UIScreen.main.scale
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .frame(maxWidth: image.size.width * image.scale / screenScale,
+                           maxHeight: image.size.height * image.scale / screenScale)
                     .padding(.horizontal, 6)
             } else {
                 Text("图片不存在")

@@ -69,6 +69,13 @@ final class ChatStore: ObservableObject {
         scheduleReply(for: id, kind: .image)
     }
 
+    /// 相册原图字节直存，不二次压缩（1.8：修发图变糊）
+    func sendImageData(_ data: Data, to id: UUID) {
+        let fileName = MediaStore.saveData(data)
+        append(Message(kind: .image, media: fileName, sender: .me), to: id)
+        scheduleReply(for: id, kind: .image)
+    }
+
     func sendVoice(url: URL, duration: Double, to id: UUID) {
         let fileName = MediaStore.saveAudio(from: url)
         append(Message(kind: .voice, media: fileName, duration: duration, sender: .me), to: id)
@@ -218,6 +225,20 @@ final class ChatStore: ObservableObject {
                             pending.append(contentsOf: pieces.dropFirst())
                         }
                         await pumpPending()
+                    case .image(let filename):
+                        // 小鱼发来图片/表情包：先把没发完的文字气泡按节奏发完，再下载图片
+                        self.typingIDs.remove(id)
+                        receivedAny = true
+                        streamingID = nil
+                        await pumpPending()
+                        if let data = try? await service.fetchFile(named: filename),
+                           UIImage(data: data) != nil {
+                            let name = MediaStore.saveData(data)
+                            self.append(Message(kind: .image, media: name, sender: .other), to: id)
+                        } else {
+                            _ = appendBubble("[图片没取回来：\(filename)，Key 可能缺 file 权限]")
+                            self.save()
+                        }
                     }
                 }
             } catch {

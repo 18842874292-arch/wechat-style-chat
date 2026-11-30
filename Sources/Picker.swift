@@ -12,7 +12,7 @@ struct PhotoPickerView: View {
     @EnvironmentObject private var photoLibrary: PhotoLibraryService
     @Environment(\.dismiss) private var dismiss
 
-    var onSend: ([UIImage]) -> Void
+    var onSend: ([Data]) -> Void
 
     @State private var selected: Set<String> = []
     @State private var sending = false
@@ -214,16 +214,20 @@ struct PhotoPickerView: View {
         let chosen = photoLibrary.items.filter { selected.contains($0.id) }
 
         Task {
-            var images: [UIImage] = []
+            // 直接把相册原图的字节交出去，不再解码后二次压成 JPEG（发糊的根源就在这）
+            var payloads: [Data] = []
             for item in chosen {
-                if let image = await photoLibrary.fullImage(from: item.asset) {
-                    images.append(image)
+                if let data = await photoLibrary.fullImageData(from: item.asset) {
+                    payloads.append(data)
+                } else if let image = await photoLibrary.fullImage(from: item.asset),
+                          let data = image.jpegData(compressionQuality: 0.92) {
+                    payloads.append(data)
                 }
             }
             await MainActor.run {
                 sending = false
-                if !images.isEmpty {
-                    onSend(images)
+                if !payloads.isEmpty {
+                    onSend(payloads)
                 }
             }
         }

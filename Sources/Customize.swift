@@ -279,8 +279,8 @@ struct PeerProfileEditView: View {
             loaded = true
         }
         .sheet(isPresented: $showPicker) {
-            PhotoPickerView { images in
-                pickedImage = images.first
+            PhotoPickerView { payloads in
+                pickedImage = payloads.first.flatMap { UIImage(data: $0) }
                 showPicker = false
             }
         }
@@ -415,9 +415,9 @@ struct ChatBackgroundSettingsView: View {
         .navigationTitle(conversationID == nil ? "默认聊天背景" : "聊天背景")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPicker) {
-            PhotoPickerView { images in
-                guard let image = images.first else { showPicker = false; return }
-                let name = MediaStore.save(image)
+            PhotoPickerView { payloads in
+                guard let data = payloads.first else { showPicker = false; return }
+                let name = MediaStore.saveData(data)
                 apply(hex: nil, image: name)
                 showPicker = false
             }

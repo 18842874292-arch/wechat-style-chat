@@ -339,10 +339,14 @@ struct MessageRow: View {
     private var imageBubble: some View {
         Group {
             if let uiImage = MediaStore.image(named: message.media) {
+                // 小图（表情包）按原始清晰度显示，不硬拉到 158 放大发糊
+                let pixels = min(uiImage.size.width * uiImage.scale,
+                                 uiImage.size.height * uiImage.scale)
+                let side = min(158, max(72, pixels / UIScreen.main.scale))
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 158, height: 158)
+                    .frame(width: side, height: side)
                     .clipped()
             } else {
                 RoundedRectangle(cornerRadius: 8)
