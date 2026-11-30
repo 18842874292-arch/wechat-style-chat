@@ -1,0 +1,11 @@
+name: Canary
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 报个到
+        run: echo "canary alive $(date -u)"
