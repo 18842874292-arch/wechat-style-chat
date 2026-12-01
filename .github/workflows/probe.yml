@@ -1,0 +1,20 @@
+name: Probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ubuntu-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report
+        run: |
+          echo "ubuntu probe ok"
+          uname -a
+  macos26-probe:
+    runs-on: macos-26
+    steps:
+      - name: report
+        run: |
+          echo "macos-26 probe ok"
+          xcodebuild -version
